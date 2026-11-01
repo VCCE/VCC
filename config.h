@@ -32,6 +32,9 @@ unsigned char ReadIniFile();
 VCC::Util::settings& Setting(); // New way to manage settings
 void GetIniFilePath( char *);   // for passing to cart dll's
 
+const char* DebugBindAddress();
+const char* DebugPort();
+
 void FlushSettings(); // Flush the settings store (vcc init file)
 void UpdateConfig ();
 void UpdateSoundBar(const unsigned int *,unsigned int);
@@ -65,6 +68,7 @@ void OpenInputConfig();
 void OpenJoyStickConfig();
 void OpenTapeConfig();
 void OpenBitBangerConfig();
+void OpenDebugConfig();
 
 // For tcc1014mmu to load coco3 rom
 void GetExtRomPath(char *);

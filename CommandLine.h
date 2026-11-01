@@ -37,6 +37,8 @@ struct CmdLineArguments {
     bool NoOutput;
     char Screenshot[CL_MAX_PATH];
     unsigned int MaxFrames;
+	int DapEnabled{};
+	int DapLogging{};
 };
 extern struct CmdLineArguments CmdArg;
 
