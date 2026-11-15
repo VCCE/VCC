@@ -85,7 +85,7 @@ void GimeGpu::TimerRetrigger()
 	extern unsigned int TimerClockRate;
 	using namespace VCC; // TODO move Gime to VCC
 
-	const unsigned int timerOffset = 2; // 1 = Gime'87, 2 = Gime'86
+	const unsigned int timerOffset = GimeTimerOffset(); // 1 = Gime'87, 2 = Gime'86
 	mTimerCount = mTimer > 0 ? mTimer + timerOffset : 0;
 
 	auto log = [](const char* f, auto ...v)
