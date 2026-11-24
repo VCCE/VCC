@@ -23,31 +23,38 @@
 //
 //======================================================================
 //
-//  SDC Floppy port
-//  ---------------
-//  The SDC interface shares ports with the FDC floppy emulator.
+//  MPI slot select ports
+//  ---------------------
 //
-//  SDC latch code is 0x43 which is unlikey to be used for FDC
-//  control because that would be multiple drives selected.
-//
-//  MPI control is accomplished by writing $FF7F (65407) multi-pak slot
-//  selection. $FF7F bits 1-0 set the SCS slot while bits 5-4 set the
-//  CTS/CART slot. Other bits are set if the MPI selector switch is used
-//  but these do nothing. SCS selects disk I/O ($FF40-$FF5F) and CTS/CART
-//  selects ROM ($C000-$DFFF)
+//  The SDC interface uses the same floppy ports the FD502 does. When
+//  both SDC and FD502 are both installed in the MPI the slot select
+//  bits in 0x7F determine which dll sees the ports. Bits 1-0 set 
+//  the SCS slot while bits 5-4 set the CTS slot. SCS selects
+//  disk I/O (ports 0x40-0x5F) and CTS selects ROM ($C000-$DFFF)
 //
 //  To select a slot keeping CTS and SCS the same:
 //    POKE 65407,0   ($00) for slot 1
 //    POKE 65407,17  ($11) for slot 2
 //    POKE 65407,34  ($22) for slot 3
 //    POLE 65407,51  ($33) for slot 4
-//  Vcc will reset if CTS/CART is changed.
+//
+//  SCS can be changed by code but Vcc resets if CTS is changed
+//
+//  SDC ports
+//  ---------
+//   0x40 Drive control latch
+//   0x42 Flash Data register
+//   0x43 Flash Control register
+//   0x48 Command and Status
+//   0x49 I/O reg 1 or Floppy track  
+//   0x4A I/O reg 2 or Floppy sector
+//   0x4B I/O reg 3 or Floppy data
 //
 //  SDC commands
 //  ------------
 //  A commmand sent to the SDC consists of a single byte followed
-//  by 0 to three 3 parameter bytes.  For example Data registers 1-3
-//  are used to specify the LSN and Data registers 2-3 contain 16 bit
+//  by 0 to three 3 parameter bytes.  For example I/O registers 1-3
+//  are used to specify the LSN and I/O registers 2-3 contain 16 bit
 //  data for disk I/O. Some commands require a 256 byte block of data,
 //  typically a null-terminated ASCII command string. File path names
 //  must confirm to MS-DOS 8.3 naming.  Forward slashes '/' delimit
@@ -59,6 +66,18 @@
 //  disk. See the SDC User Guide for detailed command descriptions. It
 //  is likely that some commands mentioned there are not yet supported
 //  by this interface.
+//
+//  SDC normally runs in floppy emulation mode. The following protocol
+//  is used to execute a command:
+//
+//  1. Write 0x43 to 0x40 to place controller in Command Mode
+//  2. Wait for BUSY status to clear by poling 0x48
+//  3. Write command parameters to the I/O registers 0x49 0x4A 0x4B
+//  4. Write the command code to the command register 0x48
+//  5. Check error status and transfer block data as required
+//  6. Wait for BUSY status to clear
+//  7. Write 0 to 0x40 to return the controller to floppy emulation Mode.
+//  8. Examine the status and responses bytes in the I/O registers.
 //
 //  Flash data
 //  ----------
@@ -877,7 +896,7 @@ void LoadRom(unsigned char bank)
 //=====================================================================
 // SDC plugin port I/O.
 //
-// Floppy does floppy I/O. 
+// Floppy simulates floppy I/O. 
 // Command does host filesystem I/O
 //
 // $FF40 floppy: Drive Control  sdcmode: Latch
@@ -1050,8 +1069,10 @@ void SDCPortWrite(unsigned char data,unsigned char port)
             CmdRegsHeld = true;
             // Stop any streaming in progress
             if (streaming) SDCStreamStop(STA_NORMAL);
+
             //IFace.Reset(); // Preserves status,reply1,reply2,reply3
             IFace = {};
+
             return;
 
         // Not latched
@@ -1103,6 +1124,7 @@ unsigned char SDCPortRead(unsigned char port)
         rpy = CommandPortRead(port);
 
     } else if (CmdRegsHeld && port >= 0x48 && port <= 0x4B) {
+//        rpy = CommandPortRead(port); //if status,reply1,reply2,reply3 preserved
         rpy = HeldRegs[port - 0x48];
 
     } else {
