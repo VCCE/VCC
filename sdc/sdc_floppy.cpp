@@ -1,5 +1,5 @@
-//#define USE_LOGGING
-//#define USE_STAMPEDLOG
+#define USE_LOGGING
+#define USE_STAMPEDLOG
 //#define USE_LOGFILE
 //======================================================================
 // SDC simulator.  EJ Jaquay 2025
@@ -106,22 +106,22 @@
 
 // Floppy controller commands
 enum CommandType {
-    RESTORE,
-    SEEK,
-    STEP,
-    STEPUPD,
-    STEPIN,
-    STEPINUPD,
-    STEPOUT,
-    STEPOUTUPD,
-    READSECTOR,
-    READSECTORM,
-    WRITESECTOR,
-    WRITESECTORM,
-    READADDRESS,
-    FORCEINTERUPT,
-    READTRACK,
-    WRITETRACK,
+    RESTORE,        //00
+    SEEK,           //01
+    STEP,           //02
+    STEPUPD,        //03
+    STEPIN,         //04
+    STEPINUPD,      //05
+    STEPOUT,        //06
+    STEPOUTUPD,     //07
+    READSECTOR,     //08
+    READSECTORM,    //09
+    WRITESECTOR,    //10
+    WRITESECTORM,   //11
+    READADDRESS,    //12
+    FORCEINTERUPT,  //13
+    READTRACK,      //14
+    WRITETRACK,     //15
     IDLE = 255
 };
 
@@ -550,8 +550,8 @@ void PingFloppy(void)
     // time out command
     if (CurrentCmd != IDLE) {
         if (IOWaiter++ > 2000) { 
-            LOG_STAMPED(hsync_clock,"floppy TIMEOUT");
-            CommandDone();
+            LOG_STAMPED(hsync_clock,"floppy TIMEOUT %d",CurrentCmd);
+//            CommandDone();
         }
     }
 

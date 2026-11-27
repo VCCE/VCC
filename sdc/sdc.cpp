@@ -1,5 +1,5 @@
-//#define USE_LOGGING
-//#define USE_STAMPEDLOG
+#define USE_LOGGING
+#define USE_STAMPEDLOG
 //#define USE_LOGFILE
 //======================================================================
 // SDC simulator.  EJ Jaquay 2025
@@ -23,31 +23,38 @@
 //
 //======================================================================
 //
-//  SDC Floppy port
-//  ---------------
-//  The SDC interface shares ports with the FDC floppy emulator.
+//  MPI slot select ports
+//  ---------------------
 //
-//  SDC latch code is 0x43 which is unlikey to be used for FDC
-//  control because that would be multiple drives selected.
-//
-//  MPI control is accomplished by writing $FF7F (65407) multi-pak slot
-//  selection. $FF7F bits 1-0 set the SCS slot while bits 5-4 set the
-//  CTS/CART slot. Other bits are set if the MPI selector switch is used
-//  but these do nothing. SCS selects disk I/O ($FF40-$FF5F) and CTS/CART
-//  selects ROM ($C000-$DFFF)
+//  The SDC interface uses the same floppy ports the FD502 does. When
+//  both SDC and FD502 are both installed in the MPI the slot select
+//  bits in 0x7F determine which dll sees the ports. Bits 1-0 set 
+//  the SCS slot while bits 5-4 set the CTS slot. SCS selects
+//  disk I/O (ports 0x40-0x5F) and CTS selects ROM ($C000-$DFFF)
 //
 //  To select a slot keeping CTS and SCS the same:
 //    POKE 65407,0   ($00) for slot 1
 //    POKE 65407,17  ($11) for slot 2
 //    POKE 65407,34  ($22) for slot 3
 //    POLE 65407,51  ($33) for slot 4
-//  Vcc will reset if CTS/CART is changed.
+//
+//  SCS can be changed by code but Vcc resets if CTS is changed
+//
+//  SDC ports
+//  ---------
+//   0x40 Drive control latch
+//   0x42 Flash Data register
+//   0x43 Flash Control register
+//   0x48 Command and Status
+//   0x49 I/O reg 1 or Floppy track  
+//   0x4A I/O reg 2 or Floppy sector
+//   0x4B I/O reg 3 or Floppy data
 //
 //  SDC commands
 //  ------------
 //  A commmand sent to the SDC consists of a single byte followed
-//  by 0 to three 3 parameter bytes.  For example Data registers 1-3
-//  are used to specify the LSN and Data registers 2-3 contain 16 bit
+//  by 0 to three 3 parameter bytes.  For example I/O registers 1-3
+//  are used to specify the LSN and I/O registers 2-3 contain 16 bit
 //  data for disk I/O. Some commands require a 256 byte block of data,
 //  typically a null-terminated ASCII command string. File path names
 //  must confirm to MS-DOS 8.3 naming.  Forward slashes '/' delimit
@@ -59,6 +66,18 @@
 //  disk. See the SDC User Guide for detailed command descriptions. It
 //  is likely that some commands mentioned there are not yet supported
 //  by this interface.
+//
+//  SDC normally runs in floppy emulation mode. The following protocol
+//  is used to execute a command:
+//
+//  1. Write 0x43 to 0x40 to place controller in Command Mode
+//  2. Wait for BUSY status to clear by poling 0x48
+//  3. Write command parameters to the I/O registers 0x49 0x4A 0x4B
+//  4. Write the command code to the command register 0x48
+//  5. Check error status and transfer block data as required
+//  6. Wait for BUSY status to clear
+//  7. Write 0 to 0x40 to return the controller to floppy emulation Mode.
+//  8. Examine the status and responses bytes in the I/O registers.
 //
 //  Flash data
 //  ----------
@@ -109,15 +128,13 @@ namespace util = ::VCC::Util;
 //======================================================================
 
 static HINSTANCE gModuleInstance; // Dll handle
-static int idle_ctr = 0; // Idle Status counter
+static int gIdleCtr = 0; // Idle Status counter
 
 static slot_id_type gSlotId {};
 
 // Assert NMI callback.
 static PakAssertInteruptHostCallback AssertInterruptCallback = nullptr;
-void AssertNMI() {
-   if(AssertInterruptCallback) AssertInterruptCallback(gSlotId, INT_NMI, IS_NMI);
-}
+void AssertNMI();
 
 // Settings
 static char IniFile[MAX_PATH] = {};
@@ -129,7 +146,6 @@ static HWND hSDCardBox = nullptr;
 static HWND hStartBankBox = nullptr;
 
 static int ClockEnable = 0;
-static char SDCStatusLine[16] = {}; // Status line
 static char PakRom[0x4000] = {};
 
 static std::string gSDRoot {}; // SD card root directory
@@ -141,6 +157,8 @@ CocoDisk gCocoDisk[2] {};
 
 // SDC CoCo Interface
 static Interface IFace {};
+
+static char gStatusLine[32] = {}; // Status line
 
 // Flash banks
 static char FlashFile[8][MAX_PATH];
@@ -243,9 +261,6 @@ void SDCLoadReply(const void *, int);
 bool SDCReadDrive(unsigned char,unsigned int);
 bool SDCLoadNextDirPage();
 std::string SDCGetFullPath(const std::string&);
-
-
-void UpdateStatusLine(unsigned int, unsigned int, unsigned int);
 
 // used by sdc_floppy (for now)
 bool SDCSeekSector(unsigned char,unsigned int);
@@ -354,13 +369,13 @@ extern "C"
     // Return SDC status.
     __declspec(dllexport) void PakGetStatus(char* text_buffer, size_t buffer_size)
     {
-        if (idle_ctr < 100) {
-            idle_ctr++;
+        if (gIdleCtr < 100) {
+            gIdleCtr++;
         } else {
-            idle_ctr = 0;
-            snprintf(SDCStatusLine,sizeof(SDCStatusLine),"SDC:%d idle",gLoadedBank);
+            gIdleCtr = 0;
+            snprintf(gStatusLine,sizeof(gStatusLine),"SDC:idle");
         }
-        strncpy(text_buffer,SDCStatusLine,buffer_size);
+        strncpy(text_buffer,gStatusLine,buffer_size);
     }
 
     // Return a byte from the current PAK ROM
@@ -388,6 +403,18 @@ extern "C"
         PingFloppy();
         return;
     }
+
+}
+
+void AssertNMI()
+{
+    if (AssertInterruptCallback)
+        AssertInterruptCallback(gSlotId, INT_NMI, IS_NMI);
+}
+
+void UpdStatusLine(unsigned char drive, char* act, unsigned int blk) {
+    gIdleCtr = 0;
+    snprintf(gStatusLine,sizeof(gStatusLine),"SDC:%d %s %u",drive,act,blk);
 }
 
 BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID rsvd)
@@ -403,11 +430,6 @@ BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID rsvd)
 //=====================================================================
 // User interface
 //======================================================================
-
-void UpdateStatusLine(unsigned int bank, unsigned int drive, unsigned int lsn)
-{
-    snprintf(SDCStatusLine,sizeof(SDCStatusLine),"SDC:%d Rd %d,%d",bank,drive,lsn);
-}
 
 //-------------------------------------------------------------
 // Return items for cartridge menu. Called for each item
@@ -874,7 +896,7 @@ void LoadRom(unsigned char bank)
 //=====================================================================
 // SDC plugin port I/O.
 //
-// Floppy does floppy I/O. 
+// Floppy simulates floppy I/O. 
 // Command does host filesystem I/O
 //
 // $FF40 floppy: Drive Control  sdcmode: Latch
@@ -945,6 +967,8 @@ void SDCStreamNextBlock()
 {
     if (!streaming) return;
 
+    UpdStatusLine(stream_drive, "Str blk", stream_block);
+
     if (stream_block >= stream_blocks) {
         DLOG_C("SDCStreamImage done\n");
         SDCStreamStop(STA_NORMAL);
@@ -969,8 +993,7 @@ void SDCStreamNextBlock()
         return;
     }
 
-// FIXME
-//    snprintf(SDC_Status,16,"SDC:%d St %d,%u",gLoadedBank,stream_drive,stream_block);
+//    UpdStatusLine(stream_drive, "Str blk", stream_block);
 
     SDCLoadReply(buf,STREAM_BLOCK_SIZE);
     IFace.status = STA_BUSY | STA_READY;
@@ -1046,8 +1069,10 @@ void SDCPortWrite(unsigned char data,unsigned char port)
             CmdRegsHeld = true;
             // Stop any streaming in progress
             if (streaming) SDCStreamStop(STA_NORMAL);
+
             //IFace.Reset(); // Preserves status,reply1,reply2,reply3
             IFace = {};
+
             return;
 
         // Not latched
@@ -1098,6 +1123,7 @@ unsigned char SDCPortRead(unsigned char port)
         rpy = CommandPortRead(port);
 
     } else if (CmdRegsHeld && port >= 0x48 && port <= 0x4B) {
+//        rpy = CommandPortRead(port); //if status,reply1,reply2,reply3 preserved
         rpy = HeldRegs[port - 0x48];
 
     } else {
@@ -1559,42 +1585,6 @@ void SDCReadSector()
 }
 
 //----------------------------------------------------------------------
-// Stream image data
-//----------------------------------------------------------------------
-//void SDCStreamImage()
-//{
-//    // If already streaming continue
-//    if (streaming) {
-//        stream_lsn++;
-//    // Else start streaming
-//    } else {
-//        stream_cmdcode = IFace.cmdcode;
-//        IFace.reply_mode = ((IFace.cmdcode & 4) == 0) ? 0 : 1;
-//        stream_lsn = (IFace.param1 << 16) + (IFace.param2 << 8) + IFace.param3;
-//        DLOG("SDCStreamImage lsn %d\n",stream_lsn);
-//    }
-//
-//    // For now can only stream 512 byte sectors
-//    int drive = stream_cmdcode & 1;
-//    gCocoDisk[drive].sectorsize = 512;
-//    gCocoDisk[drive].tracksectors = 9;
-//
-//    if (stream_lsn > (gCocoDisk[drive].size/gCocoDisk[drive].sectorsize)) {
-//        DLOG("SDCStreamImage done\n");
-//        streaming = 0;
-//        return;
-//    }
-//
-//    if (!SDCReadDrive(stream_cmdcode,stream_lsn)) {
-//        DLOG("SDCStreamImage read error %s\n",util::LastErrorTxt());
-//        IFace.status = STA_FAIL;
-//        streaming = 0;
-//        return;
-//    }
-//    streaming = 1;
-//}
-
-//----------------------------------------------------------------------
 // Write logical sector
 //----------------------------------------------------------------------
 void SDCWriteSector()
@@ -1606,7 +1596,7 @@ void SDCWriteSector()
     LOG_STAMPED(hsync_clock,"SDC write sector drive:%d lsn:%d", drive, lsn);
 
     // Update status line
-    UpdateStatusLine(gLoadedBank,drive,lsn);
+    UpdStatusLine(drive, "Rd sect", lsn);
 
     if (gCocoDisk[drive].hFile == nullptr) {
         IFace.status = STA_FAIL;
@@ -1753,7 +1743,7 @@ bool SDCReadDrive(unsigned char cmdcode, unsigned int lsn)
     }
 
     // Update status line
-    UpdateStatusLine(gLoadedBank,drive,lsn);
+    UpdStatusLine(drive, "Rd sect", lsn);
 
     SDCLoadReply(buf,cnt);
     return true;
