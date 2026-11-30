@@ -450,7 +450,7 @@ DisplayDetails GetDisplayDetails(const int clientWidth, const int clientHeight)
 {
 	const float pixelsPerLine = gGimeGpu.GetDisplayedPixelsPerLine();
 	const float horizontalBorderSize = gGimeGpu.GetHorizontalBorderSize();
-	const float activeLines = 192.0f;	//	FIXME: Needs a symbolic
+	float activeLines = (float)gGimeGpu.GetLinesPerScreen();
 
 	DisplayDetails details;
 

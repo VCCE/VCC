@@ -164,6 +164,15 @@ namespace VCC
         return mClocks / mResolution;
     }
 
+
+    //
+    // returns consistent clocks regardless of overclocking
+    //
+    Event::Clocks Event::GetUniformClocks()
+    {
+        return (long long)mClocks * mOverclock / mResolution;
+    }
+
     //
     // return the number of events queued
     //

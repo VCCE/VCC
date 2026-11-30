@@ -21,6 +21,14 @@ This file is part of VCC (Virtual Color Computer).
 #include "defines.h"
 #include "joystickinput.h"
 #include <vcc/util/logger.h>
+#include "Event.h"
+#include <algorithm>
+
+//
+// enable deep scan of joystick when alternating dac values used by NEWJOY
+// and support overclocking.
+//
+#define USE_JOYSTICK_NEWJOY true
 
 #if USE_DEBUG_RAMP
 #include "IDisplayDebug.h"
@@ -282,10 +290,88 @@ vccJoystickGetScan(unsigned char code)
 
     // else standard or software hires
     } else if (StickValue != 0) {  // OS9 joyin needs this for koronis rift
-        unsigned int val = DACState();
-        if (StickValue >= val) {
+#if USE_JOYSTICK_NEWJOY
+        extern uint8_t DacLastValue, DacCurrValue;
+        extern VCC::Event::Clocks DacStartTime;
+        static VCC::Event::Clocks DacLastTime = 0;
+        static VCC::Event::Clocks DacLastReadTime = 0;
+
+        //  ck      32  40  48  56  64
+        //  d       56  29  16  14  12
+        //  u       12  8   6   5   4
+        auto now = VCC::gEvents.GetUniformClocks();
+        auto delta = ((long)DacCurrValue - (long)DacLastValue);
+        auto readTime = now - DacLastReadTime;
+        auto adelta = std::abs(delta);
+
+        // total scan time (improve NEWJOY outcome by decay)
+        if (adelta > 1 || readTime > 400) DacLastTime = now;
+        auto totalTime = std::clamp((float)(now - DacLastTime) / 12500.0f - 0.2f, 0.0f, 1.0f);
+
+        // keep curve approx constant to prevent large delta being affected
+        auto timeScale = std::clamp(1.5f / adelta, 0.1f, 1.0f);
+
+        // rise/fall delay
+        auto delayUp = 4.0f * 16 * timeScale;
+        auto delayDown = 6.0f * 16 * timeScale;
+        auto timeUp = std::clamp((float)(now - DacStartTime) / delayUp, 0.0f, 1.0f);
+        auto timeDown = std::clamp((float)(now - DacStartTime) / delayDown, 0.0f, 1.0f);
+
+        // delay curve
+        auto ease = [](float x) { return x * x * x; };
+        auto easeOut = [=](float x) { return 1.0f - ease(1.0f - x); };
+        auto f = delta > 0 ? easeOut(timeUp) : easeOut(timeDown);
+
+        // mix curve value & decay over scan time
+        auto val = (1.0f - totalTime) * f * delta + DacLastValue;
+        const float scale = 256;
+        auto sVal = val * scale;
+        DacLastReadTime = now;
+#else
+        extern uint8_t DacLastValue, DacCurrValue;
+        auto delta = ((long)DacCurrValue - (long)DacLastValue);
+        unsigned int sVal = DACState();
+        const float scale = 256;
+        float val = (float)sVal/scale;
+#endif
+
+        if (StickValue >= sVal) {
             code |= 0x80;
         }
+
+#if USE_DEBUG_RAMP
+        if (axis == 0)
+        {
+            static int count = 0;
+            static int lastCode = 0;
+            if (DacLastValue == 32 && (DacCurrValue == 48 || DacCurrValue == 16))
+                count = 0;
+
+            if (count < 66)
+            {
+                float w = 30.0f;
+                float x1 = DacLastValue * w;
+                float x2 = DacCurrValue * w;
+                float xx = val * w;
+                float yy = 1000.0f - count * 6 - 6;
+                float tt = StickValue / scale * w;
+                auto c = delta > 0 ? VCC::ColorYellow : VCC::ColorWhite;
+
+                // draw sample points against stick value
+                DebugDrawBox(int(20 + tt - 1), int(yy - 2), 3, 3, VCC::ColorGreen, true);
+                DebugDrawBox(int(20 + xx - 1), int(yy), 3, 3, c, true);
+                DebugDrawLine(20 + x1, yy, 20 + x2, yy, VCC::ColorWhite);
+
+                // draw the cmp output
+                auto newCode = code & 0x80;
+                DebugDrawLine((float)(20 + lastCode) / 10.0f, yy, (float)(20 + lastCode) / 10.0f, yy + 6, VCC::ColorWhite);
+                DebugDrawLine((float)(20 + lastCode) / 10.0f, yy, (float)(20 + newCode) / 10.0f, yy, VCC::ColorWhite);
+                lastCode = newCode;
+
+                ++count;
+            }
+        }
+#endif // USE_DEBUG_RAMP
     }
 
     if (LeftButton1Status == 1) {
