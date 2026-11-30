@@ -1,5 +1,5 @@
-#define USE_LOGGING
-#define USE_STAMPEDLOG
+//#define USE_LOGGING
+//#define USE_STAMPEDLOG
 //#define USE_LOGFILE
 //======================================================================
 // SDC simulator.  EJ Jaquay 2025
@@ -95,29 +95,6 @@
 //  SDC-DOS is typically in bank zero.
 //======================================================================
 
-//#include <string>
-#include <algorithm>
-#include <filesystem>
-#include <stdio.h>
-#include <Shlwapi.h>
-#pragma warning(push)
-#pragma warning(disable:4091)
-#include <ShlObj.h>
-#pragma warning(pop)
-#include <Windows.h>
-
-#include <vcc/devices/cloud9.h>
-#include <vcc/util/logger.h>
-#include <vcc/util/DialogOps.h>
-#include <vcc/bus/cpak_cartridge_definitions.h>
-#include <vcc/util/limits.h>
-
-#include <vcc/util/fileutil.h>
-#include <vcc/util/textutil.h>
-#include <vcc/util/settings.h>
-#include <vcc/bus/cartridge_menu.h>
-#include <vcc/bus/cartridge_messages.h>
-
 #include "sdc.h"
 
 static ::VCC::Device::rtc::cloud9 cloud9_rtc;
@@ -127,6 +104,31 @@ namespace util = ::VCC::Util;
 // Globals
 //======================================================================
 
+// Handle for messages to main
+HWND gVccWindow = nullptr;
+
+int ClockEnable = 0;
+static char PakRom[0x4000] = {};
+
+std::string gSDRoot {}; // SD card root directory
+std::string gCurDir {}; // Current directory relative to root
+
+FileList gFileList {};
+struct FileRecord gDirPage[16] {};
+CocoDisk gCocoDisk[2] {};
+
+// Flash banks
+char FlashFile[8][MAX_PATH];
+
+std::string gRomPath {};
+
+VCC::Bus::cartridge_menu SdcMenu {};
+bool get_menu_item(menu_item_entry* item, size_t index);
+
+//======================================================================
+// Locals 
+//======================================================================
+
 static HINSTANCE gModuleInstance; // Dll handle
 static int gIdleCtr = 0; // Idle Status counter
 
@@ -134,40 +136,18 @@ static slot_id_type gSlotId {};
 
 // Assert NMI callback.
 static PakAssertInteruptHostCallback AssertInterruptCallback = nullptr;
-void AssertNMI();
-
-// Settings
-static char IniFile[MAX_PATH] = {};
-
-// Window handles
-static HWND gVccWindow = nullptr;
-static HWND hConfigureDlg = nullptr;
-static HWND hSDCardBox = nullptr;
-static HWND hStartBankBox = nullptr;
-
-static int ClockEnable = 0;
-static char PakRom[0x4000] = {};
-
-static std::string gSDRoot {}; // SD card root directory
-static std::string gCurDir {}; // Current directory relative to root
-
-FileList gFileList {};
-struct FileRecord gDirPage[16] {};
-CocoDisk gCocoDisk[2] {};
 
 // SDC CoCo Interface
 static Interface IFace {};
 
 static char gStatusLine[32] = {}; // Status line
 
-// Flash banks
-static char FlashFile[8][MAX_PATH];
 static unsigned char BankWriteNum = 0;
 static unsigned char BankData = 0;
 static unsigned char EnableBankWrite = 0;
 static unsigned char BankWriteState = 0;
 
-static unsigned char gStartupBank = 0;
+unsigned char gStartupBank = 0;
 static unsigned char gLoadedBank = 0xff;  // Currently loaded bank
 static unsigned char gRomDirty = 0;       // RomDirty flag
 
@@ -181,26 +161,9 @@ static unsigned int stream_block = 0;   // next block to send
 static unsigned int stream_blocks = 0;  // total blocks in file
 static bool CmdRegsHeld = false;
 static unsigned char HeldRegs[4];   // $FF48 status, $FF49-$FF4B responses (redundant?)
-void SDCStreamNextBlock();
-void SDCStreamStop(unsigned char);
-bool SDCReceivingBlock();
 
 static unsigned int stream_lsn;     // REMOVE
 static unsigned int stream_cmdcode; // REMOVE
-
-static int EDBOXES[8] = {ID_TEXT0,ID_TEXT1,ID_TEXT2,ID_TEXT3,
-                         ID_TEXT4,ID_TEXT5,ID_TEXT6,ID_TEXT7};
-static int UPDBTNS[8] = {ID_UPDATE0,ID_UPDATE1,ID_UPDATE2,ID_UPDATE3,
-                         ID_UPDATE4,ID_UPDATE5,ID_UPDATE6,ID_UPDATE7};
-
-static std::string gRomPath {};
-
-static VCC::Bus::cartridge_menu SdcMenu {};
-bool get_menu_item(menu_item_entry* item, size_t index);
-
-// Access the settings object
-static VCC::Util::settings* gpSettings = nullptr;
-VCC::Util::settings& Setting() {return *gpSettings;}
 
 // Bad SDC Card root directory flag
 static bool BadSDRoot {false};
@@ -209,13 +172,16 @@ static bool BadSDRoot {false};
 //  Functions
 //======================================================================
 
-LRESULT CALLBACK SDC_Configure(HWND, UINT, WPARAM, LPARAM);
-void LoadConfig();
-bool SaveConfig(HWND);
-void SelectCardBox();
+void AssertNMI();
+
+void SDCStreamNextBlock();
+void SDCStreamStop(unsigned char);
+bool SDCReceivingBlock();
+
+//LRESULT CALLBACK SDC_Configure(HWND, UINT, WPARAM, LPARAM);
+//void LoadConfig();
+//bool SaveConfig(HWND);
 void UpdateFlashItem(int);
-void InitCardBox();
-void InitFlashBoxes();
 void FitEditTextPath(HWND, int, const std::string&);
 void InitSDC();
 void LoadRom(unsigned char);
@@ -282,7 +248,7 @@ extern "C"
         gVccWindow = hVccWnd;
         gSlotId = SlotId;
         AssertInterruptCallback = callbacks->assert_interrupt;
-        gpSettings = new VCC::Util::settings(configuration_path);
+        InitSettings(configuration_path);
     }
 
     __declspec(dllexport) const char* PakGetName()
@@ -338,13 +304,7 @@ extern "C"
     __declspec(dllexport) void PakReset()
     {
         DLOG("SDC reset\n");
-//        // Only initialize SDC if the forground is enabled to avoid hangs
-//        // This can be revisited if the VCC main handles module loads
-//        // instead of the MPI.dll
-//        HWND fg = GetForegroundWindow();
-//        if (fg && IsWindowEnabled(fg)) {
-            InitSDC();
-//         }
+        InitSDC();
     }
 
     //  Dll export run config dialog
@@ -360,7 +320,7 @@ extern "C"
             break;
         case 11:
             SDCMountNext (0);
-	        SendMessage(gVccWindow,WM_VCC_UPD_MENU,(WPARAM) 0,(LPARAM) 0);
+            SendMessage(gVccWindow,WM_VCC_UPD_MENU,(WPARAM) 0,(LPARAM) 0);
             break;
         }
         return;
@@ -391,10 +351,10 @@ extern "C"
     }
 
     // Return SDC menu
-	__declspec(dllexport) bool PakGetMenuItem(menu_item_entry* item, size_t index)
-	{
-		return get_menu_item(item, index);
-	}
+    __declspec(dllexport) bool PakGetMenuItem(menu_item_entry* item, size_t index)
+    {
+        return get_menu_item(item, index);
+    }
 
     // timer
     __declspec(dllexport) void PakProcessHorizontalSync()
@@ -425,295 +385,6 @@ BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID rsvd)
         PakTerminate();
     }
     return TRUE;
-}
-
-//=====================================================================
-// User interface
-//======================================================================
-
-//-------------------------------------------------------------
-// Return items for cartridge menu. Called for each item
-//-------------------------------------------------------------
-bool get_menu_item(menu_item_entry* item, size_t index)
-{
-    if (!item) return false;
-    if (index == 0) {
-        SdcMenu.clear();
-        SdcMenu.add("", 0, MIT_Seperator);
-        SdcMenu.add("SDC Drive 0",0,MIT_Head);
-
-        std::string tmp = gCocoDisk[0].name;
-        if (tmp.empty()) {
-            tmp = "empty";
-        } else if (gFileList.nextload_flag) {
-            tmp = tmp + " (load next)";
-        } else {
-            tmp = tmp + " (no next)";
-        }
-        SdcMenu.add(tmp, ControlId(11),MIT_Slave);
-
-        SdcMenu.add("SDC Config", ControlId(10), MIT_StandAlone);
-    }
-    return SdcMenu.copy_item(*item, index);
-}
-
-//------------------------------------------------------------
-// Configure the SDC
-//------------------------------------------------------------
-LRESULT CALLBACK
-SDC_Configure(HWND hDlg, UINT message, WPARAM wParam, LPARAM /*lParam*/)
-{
-    switch (message) {
-    case WM_CLOSE:
-        DestroyWindow(hDlg);
-        hConfigureDlg=nullptr;
-        return TRUE;
-        break;
-    case WM_INITDIALOG:
-        hConfigureDlg=hDlg;
-        CenterDialog(hDlg);
-        InitFlashBoxes();
-        InitCardBox();
-        SendDlgItemMessage(hDlg,IDC_CLOCK,BM_SETCHECK,ClockEnable,0);
-        hStartBankBox = GetDlgItem(hDlg,ID_STARTUP_BANK);
-        char tmp[4];
-        snprintf(tmp,4,"%d",(gStartupBank & 7));
-        SetWindowText(hStartBankBox,tmp);
-        break;
-    case WM_COMMAND:
-        switch (LOWORD(wParam)) {
-        case ID_SD_SELECT:
-            SelectCardBox();
-            break;
-        case ID_SD_BOX:
-            if (HIWORD(wParam) == EN_CHANGE) {
-                char tmp[MAX_PATH];
-                GetWindowText(hSDCardBox,tmp,MAX_PATH);
-                if (*tmp != '\0') {
-                    gCurDir = tmp;
-                    util::FixDirSlashes(gCurDir);
-                }
-            }
-            return TRUE;
-        case ID_UPDATE0:
-            UpdateFlashItem(0);
-            return TRUE;
-        case ID_UPDATE1:
-            UpdateFlashItem(1);
-            return TRUE;
-        case ID_UPDATE2:
-            UpdateFlashItem(2);
-            return TRUE;
-        case ID_UPDATE3:
-            UpdateFlashItem(3);
-            return TRUE;
-        case ID_UPDATE4:
-            UpdateFlashItem(4);
-            return TRUE;
-        case ID_UPDATE5:
-            UpdateFlashItem(5);
-            return TRUE;
-        case ID_UPDATE6:
-            UpdateFlashItem(6);
-            return TRUE;
-        case ID_UPDATE7:
-            UpdateFlashItem(7);
-            return TRUE;
-        case ID_STARTUP_BANK:
-            if (HIWORD(wParam) == EN_CHANGE) {
-                char tmp[4];
-                GetWindowText(hStartBankBox,tmp,4);
-                gStartupBank = atoi(tmp);// & 7;
-                if (gStartupBank > 7) {
-                    gStartupBank &= 7;
-                    char tmp[4];
-                    snprintf(tmp,4,"%d",gStartupBank);
-                    SetWindowText(hStartBankBox,tmp);
-                }
-            }
-            break;
-        case IDOK:
-            SaveConfig(hDlg);
-            DestroyWindow(hDlg);
-            hConfigureDlg=nullptr;
-            break;
-        }
-    }
-    return 0;
-}
-
-//------------------------------------------------------------
-// Get SDC settings from ini file
-//------------------------------------------------------------
-void LoadConfig()
-{
-
-    gRomPath = Setting().read("DefaultPaths", "RomPath", "");
-    gSDRoot  = Setting().read("SDC", "SDCardPath", "");
-    util::FixDirSlashes(gSDRoot);
-
-    DLOG("LoadConfig gRomPath %s\n",gRomPath.c_str());
-    DLOG("LoadConfig gSDRoot %s\n",gSDRoot.c_str());
-
-    // TODO: Validate root
-
-    for (int i=0;i<8;i++) {
-        std::string tmp = "FlashFile_" + std::to_string(i);
-        std::string fullname = Setting().read("SDC", tmp, "");
-        std::string name = VCC::Util::StripModPath(fullname);
-        VCC::Util::copy_to_char(name,FlashFile[i],MAX_PATH);
-    }
-
-    ClockEnable = Setting().read("SDC","ClockEnable",1);
-    gStartupBank = Setting().read("SDC","StartupBank",0);
-}
-
-//------------------------------------------------------------
-// Save config to ini file
-//------------------------------------------------------------
-bool SaveConfig(HWND hDlg)
-{
-    Setting().write("DefaultPaths","RomPath",gRomPath);
-
-    for (int i=0;i<8;i++) {
-        std::string tmp = "FlashFile_" + std::to_string(i);
-        Setting().write("SDC", tmp, FlashFile[i]);
-    }
-
-    if (SendDlgItemMessage(hDlg,IDC_CLOCK,BM_GETCHECK,0,0)) {
-        Setting().write("SDC","ClockEnable","1");
-    } else {
-        Setting().write("SDC","ClockEnable","0");
-    }
-
-    gStartupBank &= 7;
-    Setting().write("SDC","StartupBank",std::to_string(gStartupBank));
-
-    // SDroot
-    char path[MAX_PATH];
-    GetDlgItemText(hConfigureDlg, ID_SD_BOX, path, sizeof(path));
-    std::string tmp = path;
-
-    util::FixDirSlashes(tmp);
-    if (!util::IsDirectory(tmp))
-        MessageBox (gVccWindow,"Bad SD Card Path","Warning",0);
-
-    else if (tmp != gSDRoot) {
-        gSDRoot = tmp;
-        Setting().write("SDC","SDCardPath",gSDRoot);
-        UnloadDisk(0);
-        UnloadDisk(1);
-        SendHardReset(gVccWindow);
-    }
-    return true;
-}
-
-//------------------------------------------------------------
-// Make filename string fit edit box
-//------------------------------------------------------------
-void FitEditTextPath(HWND hDlg, int ID, const std::string& path)
-{
-    HDC c;
-    HWND h;
-    RECT r;
-
-    if ((c = GetDC(hDlg)) == NULL) return;
-    if ((h = GetDlgItem(hDlg, ID)) == NULL) return;
-
-    GetClientRect(h, &r);
-    std::string p = path;
-    p.resize(MAX_PATH);
-    PathCompactPathA(c, p.data(), r.right);
-    util::FixDirSlashes(p);
-    SetWindowTextA(h, p.c_str());
-    ReleaseDC(hDlg, c);
-}
-
-//------------------------------------------------------------
-// Init flash box
-//------------------------------------------------------------
-void InitFlashBoxes()
-{
-    for (int idx=0; idx<8; idx++) {
-        FitEditTextPath(hConfigureDlg,EDBOXES[idx],FlashFile[idx]);
-        HWND h = GetDlgItem(hConfigureDlg,UPDBTNS[idx]);
-        if (*FlashFile[idx] == '\0') {
-            SetWindowText(h,">");
-        } else {
-            SetWindowText(h,"X");
-        }
-    }
-}
-
-//------------------------------------------------------------
-// Init SD card box
-//------------------------------------------------------------
-
-void InitCardBox()
-{
-    hSDCardBox = GetDlgItem(hConfigureDlg,ID_SD_BOX);
-    SendMessage(hSDCardBox, WM_SETTEXT, 0, (LPARAM) gSDRoot.c_str());
-}
-
-//------------------------------------------------------------
-// Modify and or Update flash box item
-//------------------------------------------------------------
-
-void UpdateFlashItem(int index)
-{
-    if ((index < 0) | (index > 7)) return;
-
-    if (*FlashFile[index] != '\0') {
-        *FlashFile[index] = '\0';
-    } else {
-        char title[64];
-        snprintf(title,64,"Load Flash Bank %d",index);
-        FileDialog dlg;
-        dlg.setDefExt("rom");
-        dlg.setFilter("Rom File\0*.rom\0All Files\0*.*\0\0");
-        dlg.setTitle(title);
-        dlg.setInitialDir(gRomPath.c_str());
-        if (dlg.show(0,hConfigureDlg)) {
-            std::string fullname = dlg.getpath();
-            std::string name = VCC::Util::StripModPath(fullname);
-            VCC::Util::copy_to_char(name,FlashFile[index],MAX_PATH);
-            gRomPath = util::GetDirectoryPart(fullname);
-        }
-    }
-    InitFlashBoxes();
-
-    // Save path to ini file
-    char txt[32];
-    sprintf(txt,"FlashFile_%d",index);
-    Setting().write("SDC",txt,FlashFile[index]);
-}
-
-//------------------------------------------------------------
-// Dialog to select SD card path
-//------------------------------------------------------------
-void SelectCardBox()
-{
-    FileDialog dlg;
-    bool result;
-	dlg.setInitialDir(util::GetDirectoryPart(gSDRoot));
-
-#ifdef _LEGACY_VCC
-    dlg.setTitle("Set SD card directory by selecting a file");
-    result = dlg.show(0,hConfigureDlg);
-    if (result) {
-        std::string file = dlg.getpath();
-        std::string dir = util::GetDirectoryPart(file);
-        SendMessage(hSDCardBox, WM_SETTEXT, 0, (LPARAM)dir.c_str());
-    }
-#else
-    dlg.setTitle("Select SD card directory");
-    result = dlg.show_folder(hConfigureDlg);
-    if (result) {
-        std::string dir = dlg.getpath();
-        SendMessage(hSDCardBox, WM_SETTEXT, 0, (LPARAM)dir.c_str());
-    }
-#endif
-
 }
 
 //=====================================================================
@@ -1055,13 +726,13 @@ void SDCPortWrite(unsigned char data,unsigned char port)
         if (IFace.cmdlatch) {
             // Ignore latch requests
             if (latch) {
-                LOG_STAMPED(hsync_clock,"SDC UnLatcd");
+                LOG_STAMPED(hsync_clock,"SDC already latched");
                 return;
             }
             // Any other select unlatches
             LOG_STAMPED(hsync_clock,"SDC UnLatch");
 
-            // Preserve regs for next read 
+            // Preserve status and reply regs for read
             HeldRegs[0] = IFace.status;
             HeldRegs[1] = IFace.reply1;
             HeldRegs[2] = IFace.reply2;
@@ -1074,21 +745,19 @@ void SDCPortWrite(unsigned char data,unsigned char port)
             IFace = {};
 
             return;
+        } // End if IFace.cmdlatch
 
-        // Not latched
-        } else {
-            // Ignore unlatch requests
-            if (unlatch) {
-                LOG_STAMPED(hsync_clock,"SDC already unlatched");
-                return;
-            }
+        // Not latched so ignore further unlatch requests
+        if (unlatch) {
+            LOG_STAMPED(hsync_clock,"SDC already unlatched");
+            return;
+        }
 
-            // Latch request
-            if (latch) {
-                LOG_STAMPED(hsync_clock,"SDC Latch");
-                IFace.cmdlatch = true;
-                return;
-            }
+        // Latch request
+        if (latch) {
+            LOG_STAMPED(hsync_clock,"SDC Latch");
+            IFace.cmdlatch = true;
+            return;
         }
     }
 
@@ -1099,6 +768,7 @@ void SDCPortWrite(unsigned char data,unsigned char port)
         // Any FDC register write ($FF48-$FF4B) replaces the command
         // status and responses held from the last command
         if (port >= 0x48 && port <= 0x4B) CmdRegsHeld = false;
+//CmdRegsHeld = false; //seems to work as well
         FloppyPortWrite(data, port);
     }
 
@@ -1154,6 +824,7 @@ void CommandPortWrite(unsigned char data, unsigned char port)
         // Command param #1
         case 0x49:
             IFace.param1 = data;
+//LOG_STAMPED(hsync_clock,"SDC set p1 %d",data);
             break;
 
         // Only send-block commands ($Ax write sector, $Ex SD update)
@@ -1166,6 +837,7 @@ void CommandPortWrite(unsigned char data, unsigned char port)
                 SDCBlockReceive(data);
             else
                 IFace.param2 = data;
+//LOG_STAMPED(hsync_clock,"SDC set p2 %d",data);
             break;
         }
         // Command param #3 or block data receive
@@ -1174,6 +846,7 @@ void CommandPortWrite(unsigned char data, unsigned char port)
                 SDCBlockReceive(data);
             else
                 IFace.param3 = data;
+//LOG_STAMPED(hsync_clock,"SDC set p3 %d",data);
             break;
 
         // Unhandled
@@ -1237,8 +910,11 @@ void SDCCommand()
 
     // Any new command other than abort ($D0) ends a stream in progress.
     // A new stream command ($9x) always restarts at its own block number.
-    if (streaming && (IFace.cmdcode & 0xF0) != 0xD0)
+    if (streaming && (IFace.cmdcode & 0xF0) != 0xD0) {
         SDCStreamStop(STA_NORMAL);
+    }
+
+    LOG_STAMPED(hsync_clock,"SDC command %X",IFace.cmdcode & 0xF0);
 
     switch (IFace.cmdcode & 0xF0) {
     // Read sector
@@ -1568,11 +1244,11 @@ unsigned char FlashBank(unsigned short adr)
 //----------------------------------------------------------------------
 void SDCReadSector()
 {
+    // cmdcode b0: drive number
     // p1 high ord LSN
     // p2,p2 low order LSN 
-    unsigned int lsn = (IFace.param1 << 16) + (IFace.param2 << 8) + IFace.param3;
-    // cmdcode b0: drive number
     unsigned int drive = IFace.cmdcode & 1;
+    unsigned int lsn = (IFace.param1 << 16) + (IFace.param2 << 8) + IFace.param3;
 
     LOG_STAMPED(hsync_clock,"SDC read sector drive:%d lsn:%d", drive, lsn);
 
@@ -1839,8 +1515,7 @@ void SDCMountDisk (int drive, const char * path, int raw)
         DLOG("SDCMountDisk unload %d %s\n",drive,path);
         IFace.status = STA_NORMAL;
         if (drive == 0)
-	        SendMessage(gVccWindow,WM_VCC_UPD_MENU,(WPARAM) 0,(LPARAM) 0);
-            //SendMessage(gVccWindow,WM_COMMAND,(WPARAM) IDC_MSG_UPD_MENU,(LPARAM) 0);
+        SendMessage(gVccWindow,WM_VCC_UPD_MENU,(WPARAM) 0,(LPARAM) 0);
         return;
     }
 
@@ -2026,8 +1701,7 @@ void SDCOpenFound (int drive,int raw)
         if (SDCInitiateDir(pattern.c_str())) {
             SDCOpenFound(drive, 0);
             if (drive == 0)
-	            SendMessage(gVccWindow,WM_VCC_UPD_MENU,(WPARAM) 0,(LPARAM) 0);
-                //SendMessage(gVccWindow,WM_COMMAND,(WPARAM) IDC_MSG_UPD_MENU,(LPARAM) 0);
+            SendMessage(gVccWindow,WM_VCC_UPD_MENU,(WPARAM) 0,(LPARAM) 0);
         }
         return;
     }
@@ -2520,7 +2194,7 @@ bool SearchFile(const std::string& pat)
     // Fill gFileList with files found.
     GetFileList(pat);
     // Update menu to show next disk status
-	SendMessage(gVccWindow,WM_VCC_UPD_MENU,(WPARAM) 0,(LPARAM) 0);
+    SendMessage(gVccWindow,WM_VCC_UPD_MENU,(WPARAM) 0,(LPARAM) 0);
     // Return true if something found
     return (gFileList.files.size() > 0);
 }

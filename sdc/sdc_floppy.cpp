@@ -1,5 +1,5 @@
-#define USE_LOGGING
-#define USE_STAMPEDLOG
+//#define USE_LOGGING
+//#define USE_STAMPEDLOG
 //#define USE_LOGFILE
 //======================================================================
 // SDC simulator.  EJ Jaquay 2025
@@ -65,7 +65,7 @@
 //
 //----------------------------------------------------------------------
 
-#include <vcc/util/logger.h>
+//#include <vcc/util/logger.h>
 #include "sdc.h"
 
 //----------------------------------------------------------------------
@@ -133,7 +133,7 @@ void FloppyWriteSector();
 void FloppyWriteByte(unsigned char);
 void CommandDone();
 void DecodeControlRegister(unsigned char); 
-unsigned int FloppyLSN(unsigned int,unsigned int,unsigned int);
+unsigned int FloppyLSN(unsigned int,unsigned int,unsigned int,unsigned int);
 static unsigned char FloppyReadByte();
 
 typedef void (*DelayedFunc)(void);
@@ -237,6 +237,7 @@ void FloppyPortWrite(unsigned char data, unsigned char port)
     case 0x48:
         FloppyCommand(data);
         break;
+
     // set track
     case 0x49:
         LOG_STAMPED(hsync_clock,"floppy set track %d",data);
@@ -244,9 +245,11 @@ void FloppyPortWrite(unsigned char data, unsigned char port)
         break;
     // set sector
     case 0x4A:
-        LOG_STAMPED(hsync_clock,"floppy set sector %d",data);
         FlopSector = data;
+        LOG_STAMPED(hsync_clock,"floppy set sector %d lsn %d",
+            data, FloppyLSN(FlopDrive,FlopTrack,FlopSide,FlopSector));
         break;
+
     // write data byte
     case 0x4B:
         if (CurrentCmd==IDLE) {
@@ -372,15 +375,12 @@ void CommandDone()
 #ifdef USE_STAMPEDLOG
 {
     LOG_STAMPED(hsync_clock,"floppy command DONE sum %d NMI:%d",data_sum,FlopNMIenable);
-//    LOG_STAMPED(hsync_clock,"floppy debug 100 ms CPU pause");
-//    Sleep(100);
     data_sum = 0;
 }
 #endif
 
     if (FlopNMIenable)
         AssertNMI();
-//  loops  delay_execution(1, AssertNMI);
 }
 
 //----------------------------------------------------------------------
@@ -409,7 +409,6 @@ void FloppySeek()
 
     if (FlopTrack == 0) FlopStatus |= FLP_TRKZERO;
     delay_execution(10,CommandDone);
-    //CommandDone();
 }
 
 //----------------------------------------------------------------------
@@ -424,8 +423,10 @@ unsigned int FloppyLSN(
     )
 {
     if (gCocoDisk[drive].doublesided)
+        //return (track * 2 + side) * 18 + sector;
         return (track * 2 + side) * 18 + (sector - 1);
     else
+        //return track * 18 + sector;
         return track * 18 + sector - 1;
 }
 
@@ -551,7 +552,6 @@ void PingFloppy(void)
     if (CurrentCmd != IDLE) {
         if (IOWaiter++ > 2000) { 
             LOG_STAMPED(hsync_clock,"floppy TIMEOUT %d",CurrentCmd);
-//            CommandDone();
         }
     }
 
