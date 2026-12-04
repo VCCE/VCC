@@ -31,7 +31,6 @@ void GetModuleStatus( SystemState *);
 VCC::Core::cartridge_loader_status PakLoadCartridge(const char* filename);
 unsigned short PackAudioSample();
 void ResetBus(bool power_on = false);
-void GetCurrentModule(char *);
 void UpdateBusPointer();
 void UnloadDll();
 void UnloadPack();

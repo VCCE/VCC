@@ -237,12 +237,6 @@ void InitialLoadConfig(SystemState *LCState)
 	std::string usrdir = VCC::Util::GetUserDir();
 	//std::string appdir = VCC::Util::GetDirectoryPart(gcIniFilePath);
 
-	if ( Setting().read("DefaultPaths", "DLLPath", "").empty() ) {
-		Setting().write("DefaultPaths", "DLLPath", exedir);
-	}
-	if ( Setting().read("DefaultPaths", "RomPath", "").empty() ) {
-		Setting().write("DefaultPaths", "RomPath", usrdir);
-	}
 	if ( Setting().read("DefaultPaths", "CassPath", "").empty() ) {
 		Setting().write("DefaultPaths", "CassPath", usrdir);
 	}
