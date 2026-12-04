@@ -379,9 +379,12 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 
 		// Rebuild dynamic menus
 		case WM_VCC_UPD_MENU:
+		{
+			if (!EmuState.WindowHandle) return TRUE;
 			BuildCartMenu();
 			DrawCartMenu(hWnd);
 			break;
+		}
 
 		// Set startup slot from MPI
 		case WM_VCC_SET_ACTIVE_SLOT: {

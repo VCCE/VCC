@@ -246,7 +246,8 @@ void LoadCartridgeDialog(int type)
 
 cartridge_loader_status PakLoadCartridge(const char* filename)
 {
-	static const std::map<cartridge_loader_status, UINT> string_id_map = {
+	/* not used, also crashes registering an onexit for this static
+	const std::map<cartridge_loader_status, UINT> string_id_map = {
 		{ cartridge_loader_status::already_loaded, IDS_MODULE_ALREADY_LOADED},
 		{ cartridge_loader_status::cannot_open, IDS_MODULE_CANNOT_OPEN},
 		{ cartridge_loader_status::not_found, IDS_MODULE_NOT_FOUND },
@@ -254,6 +255,7 @@ cartridge_loader_status PakLoadCartridge(const char* filename)
 		{ cartridge_loader_status::not_rom, IDS_MODULE_NOT_ROM },
 		{ cartridge_loader_status::not_expansion, IDS_MODULE_NOT_EXPANSION }
 	};
+	*/
 
 	const auto result(load_any_cartridge(0, filename));
 	if (result == cartridge_loader_status::success)
