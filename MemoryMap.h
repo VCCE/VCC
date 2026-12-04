@@ -26,6 +26,7 @@
 #pragma once
 #include <Windows.h>
 #include "tcc1014graphics.h"
+#include <string_view>
 
 namespace VCC::Debugger::UI
 {
@@ -104,19 +105,19 @@ namespace VCC::Debugger::UI
 		AddrMode addrMode = AddrMode::NotSet;
 		ViewMode viewMode = VM_SG4;
 
-		static const std::string cMemoryWindow;
-		static const std::string cMemoryWindow2;
-		static const std::string cWindowSizeX;
-		static const std::string cWindowSizeY;
-		static const std::string cWindowPosX;
-		static const std::string cWindowPosY;
-		static const std::string cAddress;
-		static const std::string cAddressMode;
-		static const std::string cViewMode;
-		static const std::string cHex;
-		static const std::string cWide;
-		static const std::string cDataWidth;
-		static const std::string cDataPosX;
+		static const std::string_view cMemoryWindow;
+		static const std::string_view cMemoryWindow2;
+		static const std::string_view cWindowSizeX;
+		static const std::string_view cWindowSizeY;
+		static const std::string_view cWindowPosX;
+		static const std::string_view cWindowPosY;
+		static const std::string_view cAddress;
+		static const std::string_view cAddressMode;
+		static const std::string_view cViewMode;
+		static const std::string_view cHex;
+		static const std::string_view cWide;
+		static const std::string_view cDataWidth;
+		static const std::string_view cDataPosX;
 
 		int winIndex;
 		int memSize;
