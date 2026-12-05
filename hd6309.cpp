@@ -5975,11 +5975,12 @@ void Bitb_X()
 
 void Ldb_X()
 { //E6
+	Cycles(3);
 	B_REG=MemRead8(INDADDRESS(PC_REG++));
 	cc[Z] = ZTEST(B_REG);
 	cc[N] = NTEST8(B_REG);
 	cc[V] = 0;
-	Cycles(4);//CycleCounter+=4;
+	Cycles(1);//CycleCounter+=4;
 }
 
 void Stb_X()
@@ -6146,12 +6147,15 @@ void Bitb_E()
 
 void Ldb_E()
 { //F6
+	Cycles(1);
+	Cycles(NatEmuCycles32);
 	B_REG=MemRead8(IMMADDRESS(PC_REG));
 	cc[Z] = ZTEST(B_REG);
 	cc[N] = NTEST8(B_REG);
 	cc[V] = 0;
 	PC_REG+=2;
-	Cycles(NatEmuCycles54);//CycleCounter+=NatEmuCycles54;
+	Cycles(1);
+	//Cycles(NatEmuCycles54);//CycleCounter+=NatEmuCycles54;
 }
 
 void Stb_E()

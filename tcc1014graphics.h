@@ -123,6 +123,7 @@ struct GimeGpu
 	}
 
 
+	int GetLinesPerScreen() const { return LinesperScreen; }
 	int GetBytesPerRow() const;
 	int GetGraphicsMode() const;
 	unsigned char GetHorizontalBorderSize() const;
