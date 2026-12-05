@@ -2610,11 +2610,13 @@ void Do_Opcode(int CycleFor)
 		break;
 
 	case LDB_X: //E6
+		Cycles(3);
 		B_REG=MemRead8(CalculateEA(MemRead8(pc.Reg++)));
 		cc[Z]= ZTEST(B_REG);
 		cc[N]= NTEST8(B_REG);
 		cc[V]= false;
-		Cycles(4);//CycleCounter+=4;
+		Cycles(1);
+		//Cycles(4);//CycleCounter+=4;
 		break;
 
 	case STB_X: //E7
@@ -2767,12 +2769,14 @@ void Do_Opcode(int CycleFor)
 		break;
 
 	case LDB_E: //F6
+		Cycles(4);
 		B_REG=MemRead8(MemRead16(pc.Reg));
 		cc[Z] = ZTEST(B_REG);
 		cc[N]= NTEST8(B_REG);
 		cc[V] = false;
 		pc.Reg+=2;
-		Cycles(5);//CycleCounter+=5;
+		Cycles(1);
+		//Cycles(2);//CycleCounter+=5;
 		break;
 
 	case STB_E: //F7

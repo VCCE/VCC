@@ -134,6 +134,9 @@ void WritePrintMon(char *);
 LRESULT CALLBACK PrintMon(HWND, UINT , WPARAM , LPARAM );
 static BOOL MonState=FALSE;
 
+VCC::Event::Clocks DacStartTime{};
+uint8_t DacLastValue{}, DacCurrValue{};
+
 // Shift Row Col
 unsigned char pia0_read(unsigned char port)
 {
@@ -279,6 +282,9 @@ void pia1_write(unsigned char data,unsigned char port)
 	case 0: // cpu write FF20
 		if (dda)
 		{
+			DacStartTime = VCC::gEvents.GetUniformClocks();
+			DacLastValue = DacCurrValue;
+			DacCurrValue = data>>2;
             vccJoystickStartTandy(data);
             regb[port]=data;
 			CaptureBit((regb[0]&2)>>1);

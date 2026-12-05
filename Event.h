@@ -118,6 +118,11 @@ namespace VCC
         //
         void Reset();
 
+        //
+        // returns consistent clocks regardless of overclocking
+        //
+        Clocks GetUniformClocks();
+
     private:
 
         template <typename T> using Vector = std::vector<T>;
