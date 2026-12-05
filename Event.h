@@ -148,7 +148,7 @@ namespace VCC
 
         void QueueInternal(InternalClocks dt, Func func, size_t id);
 
-#ifdef _DEBUG
+#ifdef USE_DEBUG_TESTS
         friend bool TestEvents();
 
         //
