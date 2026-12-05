@@ -207,23 +207,36 @@ void BuildCartMenu()
 //--------------------------------------------------------
 void LoadCartridgeDialog(int type)
 {
+	using namespace VCC::Util;
+
 	char inifile[MAX_PATH];
 	GetIniFilePath(inifile);
+
+	auto defPath = type == 0 ? GetExecutableDir() : GetUserDir();
 
 	static char cartDir[MAX_PATH] = "";
 	FileDialog dlg;
 	if (type == 0) {
+		Setting().read("DefaultPaths", "DLLPath", "", cartDir, MAX_PATH);
+		if (strlen(cartDir))
+			dlg.setInitialDir(cartDir);
+		else
+			dlg.setInitialDir(defPath);
+		
 		dlg.setTitle(TEXT("Load Program Pack"));
 		dlg.setFilter("Hardware Packs\0*.dll\0"
 				"All Supported Formats (*.dll;*.ccc;*.rom)\0*.dll;*.ccc;*.rom\0\0");
-		Setting().read("DefaultPaths", "DLLPath", "", cartDir, MAX_PATH);
 	} else {
+		Setting().read("DefaultPaths", "RomPath", "", cartDir, MAX_PATH);
+		if (strlen(cartDir))
+			dlg.setInitialDir(cartDir);
+		else
+			dlg.setInitialDir(defPath);
+		dlg.setInitialDir(cartDir);
 		dlg.setTitle(TEXT("Load ROM"));
 		dlg.setFilter("Rom Packs(*.ccc;*.rom)\0*.ccc;*.rom\0"
 				"All Supported Formats (*.dll;*.ccc;*.rom)\0*.dll;*.ccc;*.rom\0\0");
-		Setting().read("DefaultPaths", "RomPath", "", cartDir, MAX_PATH);
 	}
-	dlg.setInitialDir(cartDir);
 	dlg.setFlags(OFN_FILEMUSTEXIST);
 	if (dlg.show()) {
 		auto status = PakLoadCartridge(dlg.path());
@@ -231,11 +244,19 @@ void LoadCartridgeDialog(int type)
 			char filetype[4];
 			dlg.getdir(cartDir);
 			dlg.gettype(filetype);
-			if ((strcmp(filetype,"dll") == 0) | (strcmp(filetype,"DLL") == 0 )) {  // DLL?
-				Setting().write("DefaultPaths", "DLLPath", cartDir);
-			} else {
-				Setting().write("DefaultPaths", "RomPath", cartDir);
+			filetype[3] = 0;
+			FixDirSlashes(cartDir);
+		
+			bool sameDir = defPath == std::string_view(cartDir);
+			bool isDll = (strcmp(filetype, "dll") == 0) || strcmp(filetype, "DLL") == 0;
+			if (!sameDir)
+			{
+				if (isDll)
+					Setting().write("DefaultPaths", "DLLPath", cartDir);
+				else
+					Setting().write("DefaultPaths", "RomPath", cartDir);
 			}
+			else Setting().delete_key("DefaultPaths", isDll ? "DLLPath" : "RomPath");
 		}
 	}
 }
@@ -246,17 +267,6 @@ void LoadCartridgeDialog(int type)
 
 cartridge_loader_status PakLoadCartridge(const char* filename)
 {
-	/* not used, also crashes registering an onexit for this static
-	const std::map<cartridge_loader_status, UINT> string_id_map = {
-		{ cartridge_loader_status::already_loaded, IDS_MODULE_ALREADY_LOADED},
-		{ cartridge_loader_status::cannot_open, IDS_MODULE_CANNOT_OPEN},
-		{ cartridge_loader_status::not_found, IDS_MODULE_NOT_FOUND },
-		{ cartridge_loader_status::not_loaded, IDS_MODULE_NOT_LOADED },
-		{ cartridge_loader_status::not_rom, IDS_MODULE_NOT_ROM },
-		{ cartridge_loader_status::not_expansion, IDS_MODULE_NOT_EXPANSION }
-	};
-	*/
-
 	const auto result(load_any_cartridge(0, filename));
 	if (result == cartridge_loader_status::success)
 	{
@@ -368,12 +378,6 @@ static cartridge_loader_status load_any_cartridge(int slot, const char *filename
 	}
 
 	return loadedCartridge.load_result;
-}
-
-void GetCurrentModule(char *DefaultModule)
-{
-	strcpy(DefaultModule,DllPath);
-	return;
 }
 
 void UpdateBusPointer()

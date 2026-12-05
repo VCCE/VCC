@@ -61,7 +61,7 @@
 #define IDD_EXPORT                      177
 #define IDB_FONT_CONSOLA                178
 #define IDD_FUNCTION_KEYS               179
-
+#define IDD_DEBUGGER                    181
 #define IDC_MUTE                        1003
 #define IDC_THROTTLE                    1004
 #define IDC_ARTIFACTS                   1005
@@ -87,9 +87,11 @@
 #define IDC_RIGHTJOYSTICK               1019
 #define IDC_TCOUNT                      1019
 #define IDC_SERIALFILE                  1019
+#define IDC_BIND_ADDR                   1019
 #define IDC_EDIT2                       1020
 #define IDC_RIGHTAUDIO                  1020
 #define IDC_TAPEFILE                    1020
+#define IDC_PORT                        1020
 #define IDC_EDIT3                       1021
 #define IDC_LEFT_USEMOUSE               1021
 #define IDC_MODE                        1021
@@ -415,13 +417,6 @@
 #define IDC_EDIT_RANGE_END              2153
 #define IDC_EDIT_RANGE_SEP              2154
 #define IDC_MEM_WIDTH                   2155
-
-//------------------------------------------------
-// ID 5000 - 5250 are reserved for cartridge menus
-// ID WM_APP+100 - WM_APP+200 (32868 - 32968) are
-// reserved for cartridge messaging (proxy)
-//------------------------------------------------
-
 #define IDM_USER_WIKI                   40001
 #define ID_FILE_EXIT                    40002
 #define IDM_HELP_ABOUT                  40003
@@ -473,17 +468,18 @@
 #define ID_BITBANGER_CONFIG             40057
 #define ID_SWAP_JOYSTICKS               40058
 #define IDM_HELP_FUNKEY                 40059
+#define ID_DEBUGGER_DEBUGSERVER         40060
+#define ID_DEBUG_CONFIG                 40061
 #define ID_BREAKPOINTS                  43332
 #define ID_CONFIGURE_OPTIONS            65535
 
-
 // Next default values for new objects
-//
+// 
 #ifdef APSTUDIO_INVOKED
 #ifndef APSTUDIO_READONLY_SYMBOLS
-#define _APS_NEXT_RESOURCE_VALUE        181
-#define _APS_NEXT_COMMAND_VALUE         40060
-#define _APS_NEXT_CONTROL_VALUE         2156
+#define _APS_NEXT_RESOURCE_VALUE        183
+#define _APS_NEXT_COMMAND_VALUE         40062
+#define _APS_NEXT_CONTROL_VALUE         2157
 #define _APS_NEXT_SYMED_VALUE           101
 #endif
 #endif
