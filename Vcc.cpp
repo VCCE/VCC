@@ -193,7 +193,7 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance,
 					  _In_ int       nCmdShow)
 {
 
-	MSG  Msg;
+	MSG  Msg{};
 
 	EmuState.WindowInstance = hInstance;
 	unsigned threadID;
