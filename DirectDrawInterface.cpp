@@ -557,6 +557,8 @@ POINT GetForcedAspectBorderPadding()
 
 void CloseScreen()
 {
+	gGimeGpu.Close();
+
 	if (g_Display)
 	{
 		g_Display->Cleanup();
