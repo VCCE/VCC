@@ -212,7 +212,7 @@ namespace VCC
         return mEvents.size();
     }
 
-#if _DEBUG
+#if USE_DEBUG_TESTS
     //
     // read only access for debugging
     //
