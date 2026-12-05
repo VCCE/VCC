@@ -24,6 +24,7 @@ LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
 // Menu
 //
 
+
 IDR_MENU MENU
 BEGIN
     POPUP "&File"
@@ -58,7 +59,7 @@ BEGIN
         MENUITEM "&JoySticks",                   ID_JOYSTICKS_CONFIG
         MENUITEM "&Tape",                        ID_TAPE_CONFIG
         MENUITEM "&BitBanger",                   ID_BITBANGER_CONFIG
-
+        MENUITEM "Debugger",                     ID_DEBUG_CONFIG
     END
     // Dummy place holder for Cartrige menu, drawn after carts load
     POPUP "&Cartridge"
@@ -67,10 +68,11 @@ BEGIN
     END
     POPUP "&Debugger"
     BEGIN
+        MENUITEM "Debug &Server",                ID_DEBUGGER_DEBUGSERVER
         MENUITEM "&Memory Display",              ID_MEMORY_DISPLAY
         MENUITEM "&Processor State",             ID_PROCESSOR_STATE
         MENUITEM "&Disassembler",                ID_DISASSEMBLER
-        MENUITEM "&Source Debugger",             ID_BREAKPOINTS
+        MENUITEM "Source Debugger",              ID_BREAKPOINTS
         MENUITEM "MMU M&onitor",                 ID_MMU_MONITOR
         MENUITEM "Execution &Trace",             ID_EXEC_TRACE
     END
@@ -601,6 +603,22 @@ BEGIN
     PUSHBUTTON    "Cancel",IDCANCEL,52,38,36,14
 END
 
+
+
+IDD_DEBUGGER DIALOGEX 0, 0, 183, 80
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Debugger"
+FONT 8, "MS Shell Dlg", 400, 0, 0x1
+BEGIN
+    EDITTEXT        IDC_BIND_ADDR,83,14,74,14,ES_AUTOHSCROLL
+    EDITTEXT        IDC_PORT,83,32,40,14,ES_AUTOHSCROLL
+    LTEXT           "Bind Address",IDC_STATIC,25,16,42,8
+    LTEXT           "Listen Port",IDC_STATIC,25,34,34,8
+    DEFPUSHBUTTON   "OK",IDOK,50,58,36,15
+    PUSHBUTTON      "Cancel",IDCANCEL,95,58,36,15
+END
+
+
 /////////////////////////////////////////////////////////////////////////////
 //
 // DESIGNINFO
@@ -691,6 +709,42 @@ BEGIN
         LEFTMARGIN, 7
         RIGHTMARGIN, 352
         TOPMARGIN, 7
+    END
+
+    IDD_MEMORY_MAP, DIALOG
+    BEGIN
+    END
+
+    IDD_PROCESSOR_STATE, DIALOG
+    BEGIN
+    END
+
+    IDD_BREAKPOINTS, DIALOG
+    BEGIN
+    END
+
+    IDD_MMU_MONITOR, DIALOG
+    BEGIN
+    END
+
+    IDD_DISASSEMBLER, DIALOG
+    BEGIN
+    END
+
+    IDD_BPLISTDIALOG, DIALOG
+    BEGIN
+    END
+
+    IDD_EXPORT, DIALOG
+    BEGIN
+    END
+
+    IDD_DEBUGGER, DIALOG
+    BEGIN
+        LEFTMARGIN, 7
+        RIGHTMARGIN, 176
+        TOPMARGIN, 7
+        BOTTOMMARGIN, 73
     END
 END
 #endif    // APSTUDIO_INVOKED
@@ -823,6 +877,11 @@ BEGIN
     0
 END
 
+IDD_DEBUGGER AFX_DIALOG_LAYOUT
+BEGIN
+    0
+END
+
 
 /////////////////////////////////////////////////////////////////////////////
 //
@@ -834,13 +893,13 @@ BEGIN
     IDS_APP_TITLE           "VCC 2.1.10.0pre1 Tandy Color Computer 3 Emulator"
     IDS_CATNUMBER           "26-3334"
     // TODO:  The following should not be used
+    IDS_UNKNOWN_ERROR       "Unknown error."
     IDS_MODULE_ALREADY_LOADED "Module is already loaded."
     IDS_MODULE_CANNOT_OPEN  "Cannot open module."
     IDS_MODULE_NOT_FOUND    "Module not found."
     IDS_MODULE_NOT_LOADED   "Unable to load module."
     IDS_MODULE_NOT_ROM      "Module is not a valid ROM image."
     IDS_MODULE_NOT_EXPANSION "Module is not a valid expansion plugin."
-    IDS_UNKNOWN_ERROR       "Unknown error."
 END
 
 #endif    // English (United States) resources
@@ -857,3 +916,4 @@ END
 
 /////////////////////////////////////////////////////////////////////////////
 #endif    // not APSTUDIO_INVOKED
+
