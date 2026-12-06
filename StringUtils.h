@@ -46,4 +46,7 @@ namespace VCC
 
     // conversion to lower case
     std::string ToLower(const std::string& str);
+
+    // tokenize string
+    std::vector<std::string_view> Tokenize(std::string_view s, char c);
 }

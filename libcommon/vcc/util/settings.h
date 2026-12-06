@@ -94,5 +94,6 @@ namespace VCC::Util
 
 	private:
 		const path_type path_;
+		bool readOnly;
 	};
 }

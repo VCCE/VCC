@@ -136,8 +136,6 @@ int GetCmdLineArgs(const char *CmdString)
                 CmdArg.IniFile[len] = '\0';
                 break;
 
-#if USE_DEBUG_OPTIONS
-            // "-n" render no output at all for running in batch mode.
             case 'n':
                 CmdArg.NoOutput = true;
                 break;
@@ -147,12 +145,11 @@ int GetCmdLineArgs(const char *CmdString)
                 CmdArg.MaxFrames = atoi(token + 2);
                 break;
 
-            // "-s<file> dump screen shot prior to exit of -f option.
-            case 's':
-                strncpy(CmdArg.Screenshot, token + 2, sizeof(CmdArg.Screenshot) - 1);
-                CmdArg.Screenshot[sizeof(CmdArg.Screenshot) - 1] = 0;
+            // "-c<file> script command file.
+            case 'c':
+                strncpy(CmdArg.Script, token + 2, sizeof(CmdArg.Script) - 1);
+                CmdArg.Script[sizeof(CmdArg.Script) - 1] = 0;
                 break;
-#endif
 
             case 'z':
             {

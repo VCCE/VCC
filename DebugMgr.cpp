@@ -28,6 +28,7 @@ This file is part of VCC (Virtual Color Computer).
 #include "IDisplay.h"
 #include "StringUtils.h"
 #include "CommandLine.h"
+#include "ScriptCmds.h"
 #include "config.h"
 
 #include <vcc/bus/cartridge_messages.h>
@@ -794,6 +795,10 @@ namespace VCC
             int n = std::snprintf(tmp, sizeof(tmp), "%s: addr:%06X size:%d, file:%s, line:%d", symbol.mName.c_str(), (long)symbol.mAddr, symbol.mSize, path.c_str(), (int)lineId);
             if (n > 0) SendEvent("output", Json::Object{ {"category", "stdout" }, { "output", tmp } });
             return {};
+        }
+        else
+        {
+            QEMU(gScript.Execute(command));
         }
 
         return {};

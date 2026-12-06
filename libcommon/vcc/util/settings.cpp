@@ -25,7 +25,11 @@ namespace VCC::Util
 {
 	settings::settings(path_type path)
 		: path_(move(path))
-	{}
+	{
+		// if no output/gui then don't write back to ini, nobody
+		// changed anything and doing so is bad for make tools.
+		readOnly = (wcsstr(GetCommandLineW(), L"-n"));
+	}
 
 	// save string value
 	bool settings::write(
@@ -33,6 +37,7 @@ namespace VCC::Util
 		std::string_view key,
 		std::string_view value) const
 	{
+		if (readOnly) return true;
 		return ::WritePrivateProfileString(
 				section.data(),
 				key.data(),
@@ -46,6 +51,7 @@ namespace VCC::Util
 		 std::string_view key,
 		 int value) const
 	{
+		if (readOnly) return true;
 		return ::WritePrivateProfileString(
 			section.data(),
 			key.data(),
@@ -59,6 +65,7 @@ namespace VCC::Util
 			std::string_view key,
 			bool value) const
 	{ 
+		if (readOnly) return true;
 		int ival = value ? 1 : 0;
 		return write(section, key, ival);
 	}

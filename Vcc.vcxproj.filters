@@ -137,6 +137,12 @@
     <ClCompile Include="IDebug.cpp">
       <Filter>Source\Dap</Filter>
     </ClCompile>
+    <ClCompile Include="ScriptCmds.cpp">
+      <Filter>Source</Filter>
+    </ClCompile>
+    <ClCompile Include="ScriptFunctions.cpp">
+      <Filter>Source</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="audio.h">
@@ -324,6 +330,9 @@
     </ClInclude>
     <ClInclude Include="IDebug.h">
       <Filter>Source\Dap</Filter>
+    </ClInclude>
+    <ClInclude Include="ScriptCmds.h">
+      <Filter>Source</Filter>
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
