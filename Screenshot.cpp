@@ -54,7 +54,7 @@ namespace Screenshot
         if (height) *height = h;
 
         // convert argb to rgb
-        int length = w * h * (opt == OPT_RGB) ? 3 : 4;
+        int length = w * h * ((opt == OPT_RGB) ? 3 : 4);
         *rgb = new uint8_t[length];
         if (!*rgb) return cleanup(1);
 
