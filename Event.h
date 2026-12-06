@@ -50,6 +50,7 @@ namespace VCC
         using Func = std::function<void()>;
 
         Event();
+        Event(int resolution, int cyclesPerTick = 16);
 
         //
         // rebase with clocks = 0
@@ -161,5 +162,12 @@ namespace VCC
     };
 
     extern Event gEvents;
+    extern Event gFrameEvents;
 }
+
+//
+// execute event at time
+//
+#define QEVENT(time,...) do { gEvents.Queue(time, [=]() { __VA_ARGS__; }); } while (false)
+#define QFRAME(time,...) do { gFrameEvents.Queue(time, [=]() { __VA_ARGS__; }); } while (false)
 

@@ -558,7 +558,7 @@ bool KeyboardDelay()
 	using namespace VCC;
 	static bool isDelay = false;
 	if (isDelay) return true;
-	gEvents.Queue(Event::Hz{ 75 }, []() { isDelay = false; });
+	gEvents.Queue(Event::Hz{ 70 }, []() { isDelay = false; });
 	isDelay = true;
 	return false;
 }

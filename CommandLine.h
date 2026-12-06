@@ -35,7 +35,7 @@ struct CmdLineArguments {
 	char PasteText[CL_MAX_PASTE];
 	int  Logging;
     bool NoOutput;
-    char Screenshot[CL_MAX_PATH];
+	char Script[CL_MAX_PATH];
     unsigned int MaxFrames;
 	int DapEnabled{};
 	int DapLogging{};

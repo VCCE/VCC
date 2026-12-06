@@ -23,7 +23,9 @@ This file is part of VCC (Virtual Color Computer).
 
 namespace VCC
 {
-    Event gEvents;
+    Event gEvents{};
+    Event gFrameEvents(1, 1);
+
     Event::Event() : 
         mClocks(0), 
         mClocksPerCycle(DefaultClocksPerCycle),
@@ -33,6 +35,22 @@ namespace VCC
         mReqOverclock(1),
         mOverclock(1)
     {}
+
+    //
+    // custom resolution/clocks per cycle
+    //
+    Event::Event(int resolution, int clocksPerCycle) :
+        mClocks(0),
+        mClocksPerCycle(clocksPerCycle),
+        mReqClocksPerCycle(clocksPerCycle),
+        mResolution(resolution),
+        mClocksPerCycleWithOC(clocksPerCycle * resolution),
+        mReqOverclock(1),
+        mOverclock(1)
+    {
+
+    }
+
 
     //
     // do complete reset

@@ -192,6 +192,41 @@ namespace VCC
 
     //////////////////////////////////////////////////////////////////////////
 
+    std::vector<std::string_view> Tokenize(std::string_view s, char c)
+    {
+        std::vector<std::string_view> tokens;
+        while (true) 
+        {
+            auto start = s.find_first_not_of(c);
+            if (start == std::string_view::npos) break;
+            auto end = start;
+            if (s[start] == '"')
+            {
+                end = start + 1;
+                while (end < s.size())
+                {
+                    if (s[end] == '\\') end += 2;
+                    else if (s[end] == '"') 
+                    {
+                        ++end; 
+                        break;
+                    }
+                    ++end;
+                }
+            }
+            else
+            {
+                end = s.find_first_of(c, start);
+                if (end == std::string_view::npos) end = s.size();
+            }
+            tokens.push_back(s.substr(start, end - start));
+            s.remove_prefix(end);
+        }
+        return tokens;
+    }
+
+    //////////////////////////////////////////////////////////////////////////
+
 #if USE_DEBUG_TESTS
     bool UtilsTest()
     {
@@ -220,6 +255,7 @@ namespace VCC
         assert(JoinPath(SplitPath("a/./b//c")) == "a/b/c");                     // check stupid path
         assert(JoinPath(SplitPath("c:\\base\\dir")) == "c:/base/dir");          // path conversion
         assert(SplitPath("a/./b//c") == (std::vector<std::string>{"a", "b", "c"})); // no . or empty
+        assert(Tokenize(" a \"b \"  c ",' ') == (std::vector<std::string_view>{ "a", "\"b \"", "c" })); // tokenize with strings
         return true;
     }
 

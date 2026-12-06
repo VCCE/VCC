@@ -1,6 +1,7 @@
 #OS files
 [Tt]humbs.db
 *.DS_Store
+ctest/
 
 *.o
 *.a

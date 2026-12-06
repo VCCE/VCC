@@ -74,6 +74,7 @@
 #include "DirectDrawInterface.h"
 #include "Cassette.h"
 #include "Screenshot.h"
+#include "ScriptCmds.h"
 
 #include "CommandLine.h"
 #include <vcc/util/logger.h>
@@ -104,8 +105,6 @@ static HANDLE hout=nullptr;
 SystemState EmuState;
 static bool DialogOpen=false;
 static unsigned char AutoStart=1;
-static unsigned char Qflag=0;
-static unsigned char Pflag=0;
 static char CpuName[20]="CPUNAME";
 
 #if USE_FPS
@@ -193,7 +192,7 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance,
 					  _In_ int       nCmdShow)
 {
 
-	MSG  Msg;
+	MSG  Msg{};
 
 	EmuState.WindowInstance = hInstance;
 	unsigned threadID;
@@ -236,15 +235,24 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance,
 	BinaryRunning = true;
 	EmuState.EmulationRunning=AutoStart;
 
-	if (strlen(CmdArg.PasteText)!=0) {
-		Pflag=255;
+	// queue command line paste
+	if (strlen(CmdArg.PasteText) != 0)
+		QFRAME(30, QueueText(CmdArg.PasteText));
+
+	// launch user binary
+	if (strlen(CmdArg.QLoadFile) != 0)
+	{
+		QFRAME(0, QuickLoad(CmdArg.QLoadFile));
+		EmuState.EmulationRunning = 1;
+	}
+	
+	// launch user script
+	if (strlen(CmdArg.Script) != 0 && gScript.Open(CmdArg.Script))
+	{
+		InitFunctions(&gScript);
+		QFRAME(0, gScript.Run());
 	}
 
-	if (strlen(CmdArg.QLoadFile)!=0)
-	{
-		Qflag=255;
-		EmuState.EmulationRunning=1;
-	}
 	hEvent = CreateEvent( nullptr, FALSE, FALSE, nullptr ) ;
 	if (hEvent==nullptr)
 	{
@@ -1205,16 +1213,17 @@ unsigned __stdcall EmuLoop(HANDLE hEvent)
 		}
 		FPS=0;
 
-		if ((Qflag==255) && (FrameCounter==32))
-		{
-			Qflag=0;
-			QuickLoad(CmdArg.QLoadFile);
-		}
+		// count frames & run frame events
+		gFrameEvents.Tick(1);
 
-		if ((Pflag==255) && (FrameCounter==32)) {
-			Pflag=0;
-			QueueText(CmdArg.PasteText);
+#if USE_DEBUG_OPTIONS
+		if (CmdArg.MaxFrames > 0 && FrameCounter >= CmdArg.MaxFrames)
+		{
+			if (*CmdArg.Screenshot != 0)
+				DumpScreenshot(CmdArg.Screenshot);
+			CloseApp();
 		}
+#endif
 
 #if USE_FPS
 		// do not include throttling just rendering time
@@ -1286,13 +1295,6 @@ unsigned __stdcall EmuLoop(HANDLE hEvent)
 		UpdateTapeStatus(tstatus + len, sizeof(tstatus) - len);
 		SetStatusBarText(tstatus,&EmuState);
 
-		if (CmdArg.MaxFrames > 0 && FrameCounter >= CmdArg.MaxFrames)
-		{
-			if (*CmdArg.Screenshot != 0)
-				DumpScreenshot(CmdArg.Screenshot);
-			CloseApp();
-		}
-
 #if USE_FPS
 		auto intervalMS = (float)(Now.QuadPart - LastNow.QuadPart) / OneMs.QuadPart;
 		QueryPerformanceCounter(&Now);
@@ -1326,7 +1328,8 @@ unsigned __stdcall EmuLoop(HANDLE hEvent)
 		DebugPrint(12, 22+12, 13, ms, VCC::ColorYellow);
 #endif
 
-		if (EmuState.Throttle)	//Do nothing untill the frame is over returning unused time to OS
+		//Do nothing untill the frame is over returning unused time to OS
+		if (EmuState.Throttle && !CmdArg.NoOutput)	
 			FrameWait();
 	} //Still Emulating
 
