@@ -10331,39 +10331,39 @@ void GimeGpu::SetLinesperScreen(unsigned char Lines)
 //
 void GimeGpu::SetupColorSet(unsigned char set)
 {
-	// color set no effect on coco3 modes
-	if (CompatMode == 0) return;
-
 	CC2VDGPiaMode &= ~1;
 	CC2VDGPiaMode |= set;
 	auto colorSetBit = (CC2VDGPiaMode & 1);
-	if (GraphicsMode)
+	if (CompatMode == 1)
 	{
-		if (colorSetBit)
-			CC3BoarderColor = 63; //63 White 
-		else
-			CC3BoarderColor = 18; //18 Bright Green
-	}
-	else
-	{
-		switch ((colorSetBit << 1) | InvertAll)
+		if (GraphicsMode)
 		{
-			case 0:
-				TextFGPalette = 12;
-				TextBGPalette = 13;
-				break;
-			case 1:
-				TextFGPalette = 13;
-				TextBGPalette = 12;
-				break;
-			case 2:
-				TextFGPalette = 14;
-				TextBGPalette = 15;
-				break;
-			case 3:
-				TextFGPalette = 15;
-				TextBGPalette = 14;
-				break;
+			if (colorSetBit)
+				CC3BoarderColor = 63; //63 White 
+			else
+				CC3BoarderColor = 18; //18 Bright Green
+		}
+		else
+		{
+			switch ((colorSetBit << 1) | InvertAll)
+			{
+				case 0:
+					TextFGPalette = 12;
+					TextBGPalette = 13;
+					break;
+				case 1:
+					TextFGPalette = 13;
+					TextBGPalette = 12;
+					break;
+				case 2:
+					TextFGPalette = 14;
+					TextBGPalette = 15;
+					break;
+				case 3:
+					TextFGPalette = 15;
+					TextBGPalette = 14;
+					break;
+			}
 		}
 	}
 	BoarderColor8 = ((CC3BoarderColor & 63) | 128);
@@ -10489,6 +10489,7 @@ void GimeGpu::SetupDisplay()
 
 		if (GraphicsMode)
 		{
+			Bpp = CC2Bpp[(CC2VDGPiaMode & 15) >> 1];
 #if USE_NEWTIMING
 			SetupColorSet(CC2VDGPiaMode & 1);
 #else
@@ -10499,7 +10500,6 @@ void GimeGpu::SetupDisplay()
 				CC3BoarderColor = 63; //63 White 
 			BoarderChange = 3;
 #endif
-			Bpp=CC2Bpp[ (CC2VDGPiaMode & 15) >>1 ];
 			BytesperRow=CC2BytesperRow[ (CC2VDGPiaMode & 15) >>1 ];
 #if !USE_NEWTIMING
 			Temp1= (CC2VDGPiaMode &1) << 1 | (Bpp & 1);
