@@ -60,7 +60,7 @@ unsigned char QuickLoad(const char *BinFileName, uint16_t* start)
 	_strlwr(Extension);
 	if ( (strcmp(Extension,".rom")==0) | (strcmp(Extension,".ccc")==0) | (strcmp(Extension,"*.pak")==0))
 	{
-		PakLoadCartridge(BinFileName);
+		PakLoadCartridge(BinFileName, false);
 		return 0;
 	}
 	if ( strcmp(Extension,".bin")==0)

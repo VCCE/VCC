@@ -265,12 +265,13 @@ void LoadCartridgeDialog(int type)
 // Load cartridge to boot slot
 //--------------------------------------------------------
 
-cartridge_loader_status PakLoadCartridge(const char* filename)
+cartridge_loader_status PakLoadCartridge(const char* filename, bool persist)
 {
 	const auto result(load_any_cartridge(0, filename));
 	if (result == cartridge_loader_status::success)
 	{
-		Setting().write("Module", "OnBoot", filename);
+		if (persist)
+			Setting().write("Module", "OnBoot", filename);
 		return result;
 	}
 

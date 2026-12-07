@@ -28,7 +28,7 @@ unsigned char PackMem8Read (unsigned short);
 // CPU write to ROM space ($8000-$FEFF in ROM mode); address is the CPU address.
 void PackMem8Write (unsigned short address, unsigned char data);
 void GetModuleStatus( SystemState *);
-VCC::Core::cartridge_loader_status PakLoadCartridge(const char* filename);
+VCC::Core::cartridge_loader_status PakLoadCartridge(const char* filename, bool persist = true);
 unsigned short PackAudioSample();
 void ResetBus(bool power_on = false);
 void UpdateBusPointer();
