@@ -432,7 +432,7 @@ void GimeGpu::UpdateScreen8(SystemState *US8State)
 	switch (MasterMode) // (GraphicsMode <<7) | (CompatMode<<6)  | ((Bpp & 3)<<4) | (Stretch & 15);
 		{
 			case 0: //Width 80
-				Attributes=0;
+				Attributes=0x18;
 				for (HorzBeam=0;HorzBeam<BytesperRow*ExtendedText;HorzBeam+=ExtendedText)
 				{									
 					Character=buffer[Start+(unsigned char)(HorzBeam+Hoffset)];
@@ -475,7 +475,7 @@ void GimeGpu::UpdateScreen8(SystemState *US8State)
 			break;
 			case 1:
 			case 2: //Width 40
-				Attributes=0;
+				Attributes=0x18;
 				for (HorzBeam=0;HorzBeam<BytesperRow*ExtendedText;HorzBeam+=ExtendedText)
 				{									
 					Character=buffer[Start+(unsigned char)(HorzBeam+Hoffset)];
@@ -601,7 +601,7 @@ void GimeGpu::UpdateScreen8(SystemState *US8State)
 					if (ExtendedText==2)
 						Attributes=buffer[Start+(unsigned char)(HorzBeam+Hoffset)+1];
 					else
-						Attributes=0;
+						Attributes=0x18;
 					Pixel=cc3Fontdata8x12[(Character & 127) * 8 + (US8State->LineCounter%8)]; 
 					if  ( (Attributes & 64) && (US8State->LineCounter%8==7) )	//UnderLine
 						Pixel=255;
@@ -3534,7 +3534,7 @@ void GimeGpu::UpdateScreen16(SystemState *USState16)
 	switch (MasterMode) // (GraphicsMode <<7) | (CompatMode<<6)  | ((Bpp & 3)<<4) | (Stretch & 15);
 		{
 			case 0: //Width 80
-				Attributes=0;
+				Attributes=0x18;
 				for (HorzBeam=0;HorzBeam<BytesperRow*ExtendedText;HorzBeam+=ExtendedText)
 				{									
 					Character=USState16->RamBuffer[VidMask & (Start+(unsigned char)(HorzBeam+Hoffset))];
@@ -3577,7 +3577,7 @@ void GimeGpu::UpdateScreen16(SystemState *USState16)
 			break;
 			case 1:
 			case 2: //Width 40
-				Attributes=0;
+				Attributes=0x18;
 				for (HorzBeam=0;HorzBeam<BytesperRow*ExtendedText;HorzBeam+=ExtendedText)
 				{									
 					Character=USState16->RamBuffer[VidMask &(Start+(unsigned char)(HorzBeam+Hoffset))];
@@ -3703,7 +3703,7 @@ void GimeGpu::UpdateScreen16(SystemState *USState16)
 					if (ExtendedText==2)
 						Attributes=USState16->RamBuffer[VidMask &(Start+(unsigned char)(HorzBeam+Hoffset)+1)];
 					else
-						Attributes=0;
+						Attributes=0x18;
 					Pixel=cc3Fontdata8x12[(Character & 127) * 8 + (USState16->LineCounter%8)]; 
 					if  ( (Attributes & 64) && (USState16->LineCounter%8==7) )	//UnderLine
 						Pixel=255;
@@ -6687,17 +6687,20 @@ void GimeGpu::UpdateScreen32To(unsigned char *buffer, unsigned int *surface, int
 #endif
 					Character=buffer[Start+(unsigned char)(HorzBeam+Hoffset)];
 					Pixel = GetFontRowCC3(Character, rowLine);
-
+					int fg = 1;
+					int bg = 0;
 					if (ExtendedText==2)
 					{
 						Attributes=buffer[Start+(unsigned char)(HorzBeam+Hoffset)+1];
+						fg = 8 + ((Attributes & 56) >> 3);
+						bg = Attributes & 7;
 						if  ((Attributes & 64) && rowLine == UnderlineRow)	//UnderLine
 							Pixel=255;
 						if ((!BlinkState) && !!(Attributes & 128))
 							Pixel=0;
 					}
-					TextPalette[1]=Palette32Bit[8+((Attributes & 56)>>3)];
-					TextPalette[0]=Palette32Bit[Attributes & 7];
+					TextPalette[1]=Palette32Bit[fg];
+					TextPalette[0]=Palette32Bit[bg];
 					szSurface32[YStride+=1]=TextPalette[Pixel>>7];
 					szSurface32[YStride+=1]=TextPalette[(Pixel>>6)&1];
 					szSurface32[YStride+=1]=TextPalette[(Pixel>>5)&1];
@@ -6734,16 +6737,20 @@ void GimeGpu::UpdateScreen32To(unsigned char *buffer, unsigned int *surface, int
 #endif
 					Character=buffer[Start+(unsigned char)(HorzBeam+Hoffset)];
 					Pixel = GetFontRowCC3(Character, rowLine);
+					int fg = 1;
+					int bg = 0;
 					if (ExtendedText==2)
 					{
 						Attributes=buffer[Start+(unsigned char)(HorzBeam+Hoffset)+1];
+						fg = 8 + ((Attributes & 56) >> 3);
+						bg = Attributes & 7;
 						if  ((Attributes & 64) && rowLine == UnderlineRow)	//UnderLine
 							Pixel=255;
 						if ((!BlinkState) && !!(Attributes & 128))
 							Pixel=0;
 					}
-					TextPalette[1]=Palette32Bit[8+((Attributes & 56)>>3)];
-					TextPalette[0]=Palette32Bit[Attributes & 7];
+					TextPalette[1]=Palette32Bit[fg];
+					TextPalette[0]=Palette32Bit[bg];
 					szSurface32[YStride+=1]=TextPalette[Pixel>>7 ];
 					szSurface32[YStride+=1]=TextPalette[Pixel>>7 ];
 					szSurface32[YStride+=1]=TextPalette[(Pixel>>6)&1];
@@ -6855,7 +6862,7 @@ void GimeGpu::UpdateScreen32To(unsigned char *buffer, unsigned int *surface, int
 					if (ExtendedText==2)
 						Attributes=buffer[Start+(unsigned char)(HorzBeam+Hoffset)+1];
 					else
-						Attributes=0;
+						Attributes=0x18;
 					Pixel=cc3Fontdata8x12[(Character & 127) * 8 + (y%8)]; 
 					if  ( (Attributes & 64) && (y%8==7) )	//UnderLine
 						Pixel=255;
