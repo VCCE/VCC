@@ -876,7 +876,8 @@ hsync_clock++;
 		case READSECTORM:	
 			if (IOWaiter>WAITTIME)
 			{
-				LostDataFlag=1;
+				if (TransferBufferSize == 0 || TransferBufferIndex < TransferBufferSize)	// bytes really missed
+					LostDataFlag = 1;
 				GetBytefromSector();
 			}
 		break;
@@ -1071,6 +1072,8 @@ unsigned char GetBytefromSector ()
 		RetVal=TransferBuffer[TransferBufferIndex++];
 		StatusReg= BUSY | DRQ;
 		IOWaiter=0;
+		if (TransferBufferIndex >= TransferBufferSize)	// last byte read: DRQ drops, still busy
+			StatusReg = BUSY;
 //		WriteLog("Transfering 1 Byte",0);
 	}
 	else
@@ -1102,7 +1105,8 @@ unsigned char GetBytefromAddress ()
 			case OS9:
 				TransferBuffer[0]= gVirtualDrive[CurrentDisk].HeadPosition;
 				TransferBuffer[1]= gVirtualDrive[CurrentDisk].Sides;
-				TransferBuffer[2]= IndexCounter/176;
+				//TransferBuffer[2]= IndexCounter/176;
+				TransferBuffer[2] = gVirtualDrive[CurrentDisk].FirstSector + (IndexCounter / 176) % 18;
 				TransferBuffer[3]= gVirtualDrive[CurrentDisk].SectorSize;
 				TransferBuffer[4]= (Crc >> 8);	
 				TransferBuffer[5]= (Crc & 0xFF);
@@ -1112,7 +1116,8 @@ unsigned char GetBytefromAddress ()
 			case DMK:
 				TransferBuffer[0]= gVirtualDrive[CurrentDisk].HeadPosition; //CurrentSector.Track; not right need to get from image
 				TransferBuffer[1]= gVirtualDrive[CurrentDisk].Sides;
-				TransferBuffer[2]= IndexCounter/176;
+				//TransferBuffer[2]= IndexCounter/176;
+				TransferBuffer[2] = gVirtualDrive[CurrentDisk].FirstSector + (IndexCounter / 176) % 18;
 				TransferBuffer[3]= IndexCounter/176; //gVirtualDrive[CurrentDrive].SectorSize;
 				Crc = 0;//CurrentSector.CRC;
 				TransferBuffer[4]= (Crc >> 8);	
@@ -1134,6 +1139,8 @@ unsigned char GetBytefromAddress ()
 		RetVal=TransferBuffer[TransferBufferIndex++];
 		StatusReg= BUSY | DRQ;
 		IOWaiter=0;
+		if (TransferBufferIndex >= TransferBufferSize)	// last byte read: DRQ drops, still busy
+			StatusReg = BUSY;
 	}
 	else
 	{
@@ -1170,6 +1177,8 @@ unsigned char GetBytefromTrack ()
 		RetVal=TransferBuffer[TransferBufferIndex++];
 		StatusReg= BUSY | DRQ;
 		IOWaiter=0;
+		if (TransferBufferIndex >= TransferBufferSize)	// last byte read: DRQ drops, still busy
+			StatusReg = BUSY;
 	}
 	else
 	{
