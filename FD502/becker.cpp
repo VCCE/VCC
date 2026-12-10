@@ -212,6 +212,9 @@ unsigned char dw_status( void )
 // coco reads a byte
 unsigned char dw_read( void )
 {
+	// nothing buffered, don't move past the write pos
+	if (InReadPos == InWritePos) return 0;
+
 	// increment buffer read pos, return next byte
 	unsigned char dwdata = InBuffer[InReadPos];
 	InReadPos++;
@@ -262,6 +265,8 @@ void dw_open( void )
 	} else if (dwSocket == SOCKET_FATAL) {
 		retry = false;
 		dwSocket = 0;
+	} else {
+		retry = false;
 	}
 }
 
