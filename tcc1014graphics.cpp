@@ -6683,7 +6683,7 @@ void GimeGpu::UpdateScreen32To(unsigned char *buffer, unsigned int *surface, int
 				for (HorzBeam=0;HorzBeam<BytesperRow*ExtendedText;HorzBeam+=ExtendedText)
 				{									
 #if USE_NEWTIMING
-					ProcessCpuLine(HorzCenter + HorzBeam * 8);
+					ProcessCpuLine(HorzCenter + HorzBeam / ExtendedText * 8);
 #endif
 					Character=buffer[Start+(unsigned char)(HorzBeam+Hoffset)];
 					Pixel = GetFontRowCC3(Character, rowLine);
@@ -6733,7 +6733,7 @@ void GimeGpu::UpdateScreen32To(unsigned char *buffer, unsigned int *surface, int
 				for (HorzBeam=0;HorzBeam<BytesperRow*ExtendedText;HorzBeam+=ExtendedText)
 				{
 #if USE_NEWTIMING
-					ProcessCpuLine(HorzCenter + HorzBeam * 16);
+					ProcessCpuLine(HorzCenter + HorzBeam / ExtendedText * 16);
 #endif
 					Character=buffer[Start+(unsigned char)(HorzBeam+Hoffset)];
 					Pixel = GetFontRowCC3(Character, rowLine);
