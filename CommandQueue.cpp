@@ -70,4 +70,12 @@ namespace VCC
         func();
         return true;
     }
+
+    ////////////////////////////////////////////////////////////////////////////
+
+    void CommandQueue::Clear()
+    {
+        Lock lock(mCommandsLock);
+        mCommandsQueued.clear();
+    }
 }

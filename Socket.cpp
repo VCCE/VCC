@@ -331,6 +331,12 @@ namespace VCC
         int bytes = recv(mSock, buffer, bufferLen, recvFlags);
         if (bytes < 0) 
             return Result(ERR_RECV_FAIL);
+        if (bytes == 0 && bufferLen > 0)
+        {
+            // closed by the other end
+            mConnected = false;
+            return ERR_RECV_FAIL;
+        }
         if (bytesRecv) *bytesRecv = bytes;
         return Result(OK);
     }
