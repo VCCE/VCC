@@ -481,7 +481,7 @@ void WriteCPUSettings() {
 }
 void WriteDebugSettings()
 {
-	Setting().write("Debug", "DebugBindAddress", CurrentConfig.DebugBindAddress);
+	Setting().write("Debug", "BindAddress", CurrentConfig.DebugBindAddress);
 	Setting().write("Debug", "Port", CurrentConfig.DebugPort);
 }
 void WriteAudioSettings() {
