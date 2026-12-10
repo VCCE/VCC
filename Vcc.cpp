@@ -290,6 +290,10 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance,
 	}
 	EmuState.Exiting = true;
 
+	// Before the emulation thread: a debug session may be holding it at a
+	// breakpoint, and needs it running to detach.
+	VCC::EnableDebugServer(false);
+
 	PostThreadMessage(threadID, WM_QUIT, 0, 0);
 	SetEvent(hEMUQuit);							// Signal emulation thread to finish up.
 
@@ -310,7 +314,6 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance,
 		}
 	}
 
-	VCC::EnableDebugServer(false);
 	CloseHandle( hEvent ) ;
 	CloseHandle( hEMUQuit ) ;
 	CloseHandle( hEMUThread ) ;
@@ -1262,6 +1265,11 @@ unsigned __stdcall EmuLoop(HANDLE hEvent)
 				}
 				EmuState.ResetPending = 0;
 			}
+
+			// RenderFrame runs these too, but not while off or paused
+			while (gEmuCommand.ExecuteNext())
+				;
+
 			if (EmuState.EmulationRunning == 1) {
 				FPS += RenderFrame(&EmuState,Now);
 			} else {

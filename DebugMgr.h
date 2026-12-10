@@ -70,6 +70,11 @@ namespace VCC
         DebugMgr(Socket sock);
 
         //
+        // detaches from the emulator however the session ended.
+        //
+        ~DebugMgr() override;
+
+        //
         // the hooks 
         //
         void CheckBreakpoints(uint16_t pc) override;

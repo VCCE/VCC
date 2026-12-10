@@ -60,6 +60,11 @@ namespace VCC
         bool ExecuteNext();
 
         //
+        // discard all the commands queued
+        //
+        void Clear();
+
+        //
         // number of commands queued
         //
         size_t Size() { return mCommandsQueued.size(); }
