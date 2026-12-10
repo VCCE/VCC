@@ -149,6 +149,7 @@ void MC6809Reset()
 	cc[I]=true;
 	cc[F]=true;
 	SyncWaiting=0;
+	CwaiWaiting = 0;
 	ClearInterrupts();
 	pc.Reg=MemRead16(VRESET);	//PC gets its reset vector
 	SetMapType(0);
@@ -421,7 +422,8 @@ int MC6809Exec(int CycleFor)
 		{
 			Cycles(1); //++CycleCounter; // nvma cycle
 
-			if (NMI() || FIRQ() || IRQ())
+			// any interrupt ends SYNC, but a masked one doesn't end CWAI
+			if (NMI() || (FIRQ() && !(CwaiWaiting && cc[F])) || (IRQ() && !(CwaiWaiting && cc[I])))
 			{
 				Cycles(1); //++CycleCounter; // nvma cycle
 
@@ -3526,6 +3528,7 @@ void MC6809ForcePC(unsigned short NewPC)
 	ClearInterrupts();
 	pc.Reg=NewPC;
 	SyncWaiting=0;
+	CwaiWaiting = 0;
 	return;
 }
 
