@@ -124,7 +124,7 @@ namespace VCC
         FileId mCurrentFile{};          // current file of breakpoint
         Address mStopAt{};              // temporary stop location 1
         Address mStopAt2{};             // temporary stop location 2
-        Address mEntry{};               // temporary stop location 3 (entry point)
+        Address mEntry{ naddress };     // temporary stop location 3 (entry point)
         Address mBreakAt{};             // actual address stopped at
     };
 
