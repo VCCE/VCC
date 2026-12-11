@@ -18,6 +18,7 @@ This file is part of VCC (Virtual Color Computer).
 
 #include <Windows.h>
 #include "defines.h"
+#include "MachineDefs.h"
 #include "tcc1014mmu.h"
 #include "tcc1014registers.h"
 #include "tcc1014graphics.h"
@@ -310,8 +311,7 @@ unsigned char GimeRead(unsigned char port)
 {
 	auto lastBus = []()
 	{
-		VCC::CPUState MC6809GetState();
-		auto cpuState = MC6809GetState();
+		auto cpuState = CPUGetState();
 		return cpuState.PC < 0xFF00 ? MemRead8(cpuState.PC) : 0;
 	};
 
