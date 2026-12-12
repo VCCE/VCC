@@ -423,19 +423,14 @@ void GimeGpu::UpdateScreen8(SystemState *US8State)
 				US8State->PTRsurface8[x + (PixelsperLine * (Stretch+1))+HorzCenter+(((US8State->LineCounter+VertCenter)*2+1)*US8State->SurfacePitch)]=BoarderColor8;
 		}
 
-	if (LinesperRow < 13)
-		TagY++;
-
 	auto pmode4MonType = Pmode4MonType();
 
 	if (!US8State->LineCounter)
-	{
-		StartofVidram=NewStartofVidram;
-		TagY=US8State->LineCounter;
-	}
+		BeginPicture();
 
-	auto rowLine = GetRowLine(y);
-	auto Start = GetAddressStart(TagY);
+	auto rowLine = RowLine;
+	auto Start = RowAddress;
+	PictureLineAdvance advance{ *this };
 	auto YStride = GetYStride(y, Xpitch);
 
 	switch (MasterMode) // (GraphicsMode <<7) | (CompatMode<<6)  | ((Bpp & 3)<<4) | (Stretch & 15);
@@ -3525,19 +3520,14 @@ void GimeGpu::UpdateScreen16(SystemState *USState16)
 				USState16->PTRsurface16[x + (PixelsperLine * (Stretch+1))+HorzCenter+(((USState16->LineCounter+VertCenter)*2+1)*(USState16->SurfacePitch))]=BoarderColor16;
 		}
 
-	if (LinesperRow < 13)
-		TagY++;
-
 	auto pmode4MonType = Pmode4MonType();
 
 	if (!y)
-	{
-		StartofVidram=NewStartofVidram;
-		TagY=y;
-	}
+		BeginPicture();
 
-	auto rowLine = GetRowLine(y);
-	auto Start = GetAddressStart(TagY);
+	auto rowLine = RowLine;
+	auto Start = RowAddress;
+	PictureLineAdvance advance{ *this };
 	auto YStride = GetYStride(y, Xpitch);
 
 	switch (MasterMode) // (GraphicsMode <<7) | (CompatMode<<6)  | ((Bpp & 3)<<4) | (Stretch & 15);
@@ -6671,17 +6661,12 @@ void GimeGpu::UpdateScreen32To(unsigned char *buffer, unsigned int *surface, int
 
 	auto pmode4MonType = Pmode4MonType();
 
-	if (LinesperRow < 13)
-		TagY++;
-	
 	if (!y)
-	{
-		StartofVidram=NewStartofVidram;
-		TagY=y;
-	}
+		BeginPicture();
 
-	auto rowLine = GetRowLine(y);
-	auto Start = GetAddressStart(TagY);
+	auto rowLine = RowLine;
+	auto Start = RowAddress;
+	PictureLineAdvance advance{ *this };
 	auto YStride = GetYStride(y, Xpitch);
 
 	switch (MasterMode) // (GraphicsMode <<7) | (CompatMode<<6)  | ((Bpp & 3)<<4) | (Stretch & 15);
@@ -10625,7 +10610,8 @@ void GimeGpu::GimeReset()
 	InvertAll=0;
 	ExtendedText=1;
 	HorzOffsetReg=0;
-	TagY=0;
+	RowAddress=0;
+	RowLine=0;
 	DistoOffset=0;
 	MakeRGBPalette();
 	MakeCMPpalette();

@@ -68,7 +68,8 @@ struct GimeGpu
 	unsigned char HorzOffsetReg = 0;
 	unsigned char Hoffset = 0;
 	unsigned char NewHoffset = 0;
-	unsigned short TagY = 0;
+	unsigned int RowAddress = 0;	// video memory address of the row being drawn
+	unsigned int RowLine = 0;		// line within that row
 	unsigned char VertScroll = 0;
 	unsigned char UnderlineRow = 0;
 	unsigned int BoarderColor32 = 0;
@@ -96,20 +97,43 @@ struct GimeGpu
 	int Pmode4MonType() const;
 	void TogBlinkState();
 
-	unsigned int GetRowLine(int y)
+	// Bytes from one row to the next. With HVEN set it is 256 whatever the
+	// row holds, attributes included (checked on a real CoCo 3).
+	unsigned int RowPitch() const
 	{
-		auto vScroll = CompatMode == 0 ? VertScroll : 0;
-		auto rowLine = (y + vScroll) % LinesperRow;
-		return rowLine;
+		return (HorzOffsetReg & 128) ? 256 : VPitch * ExtendedText;
 	}
 
-	unsigned int GetAddressStart(int y)
+	// The GIME walks through video memory row by row: after the last line
+	// of a row it moves on by the pitch of the moment. So a change of mode
+	// or row height part way down only affects the rows after it, and the
+	// vertical scroll is read once, at the top of the picture. Checked
+	// against a real CoCo 3 with ROWTEST.
+	void BeginPicture()
 	{
-		auto vScroll = CompatMode == 0 ? VertScroll : 0;
-		auto row = (y + vScroll) / LinesperRow;
-		if ((CC3Vmode & 7) == 7) row = 0;
-		return StartofVidram + (row * VPitch * ExtendedText);
+		StartofVidram = NewStartofVidram;
+		const unsigned int scroll = CompatMode == 0 ? VertScroll : 0;
+		RowLine = scroll % LinesperRow;
+		RowAddress = StartofVidram;
+		if ((CC3Vmode & 7) != 7)	// one row, repeated down the screen
+			RowAddress += (scroll / LinesperRow) * RowPitch();
 	}
+
+	void NextPictureLine()
+	{
+		if (++RowLine < LinesperRow)
+			return;
+		RowLine = 0;
+		if ((CC3Vmode & 7) != 7)
+			RowAddress += RowPitch();
+	}
+
+	// Moves on to the next picture line however a drawing function returns.
+	struct PictureLineAdvance
+	{
+		GimeGpu& gpu;
+		~PictureLineAdvance() { gpu.NextPictureLine(); }
+	};
 
 	unsigned int GetYStride(int y, unsigned int pitch)
 	{

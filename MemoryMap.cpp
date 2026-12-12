@@ -1560,7 +1560,6 @@ bool MemoryWindow::DrawMemory(HDC hdc, LPCRECT clientRect)
 			for (int s = 0; s < columnCount; ++s)
 			{
 				// reset address start to zero
-				memGpu.TagY = 0;
 				memGpu.StartofVidram = 0;
 				memGpu.NewStartofVidram = 0;
 
