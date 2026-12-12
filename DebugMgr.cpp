@@ -140,6 +140,8 @@ namespace VCC
         );
         while (!detached)
             Sleep(1);
+        // trigger a reset if set
+        if (mReset) SendHardReset(EmuState.WindowHandle);
     }
 
     ////////////////////////////////////////////////////////////////////////////
@@ -482,9 +484,6 @@ namespace VCC
         // wait for queue to empty
         while (gEmuCommand.Size())
             Sleep(100);
-
-        // trigger a reset if set
-        if (mReset) SendHardReset(EmuState.WindowHandle);
     }
 
     ////////////////////////////////////////////////////////////////////////////
