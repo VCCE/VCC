@@ -915,7 +915,6 @@ hsync_clock++;
 			}
 			if (IOWaiter>WAITTIME)
 			{
-				LostDataFlag=1;
 				if (TransferBufferSize == 0 || TransferBufferIndex < TransferBufferSize)	// bytes really missed
 					LostDataFlag = 1;
 				GetBytefromAddress();
@@ -928,7 +927,6 @@ hsync_clock++;
 		case READTRACK:
 			if (IOWaiter>WAITTIME)
 			{
-				LostDataFlag=1;
 				if (TransferBufferSize == 0 || TransferBufferIndex < TransferBufferSize)	// bytes really missed
 					LostDataFlag = 1;
 				GetBytefromTrack();
