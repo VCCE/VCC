@@ -625,7 +625,8 @@ namespace VCC
 
     size_t DebugMgr::OnStackTraceCount()
     {
-        return mStack.size() - 1;
+        // Empty until the first stop; size() - 1 would wrap.
+        return mStack.empty() ? 0 : mStack.size() - 1;
     }
     
     ////////////////////////////////////////////////////////////////////////////
