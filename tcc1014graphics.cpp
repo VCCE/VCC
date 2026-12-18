@@ -233,6 +233,11 @@ void GimeGpu::VBlank()
 	else if (mLineCount == 7 + TopOffScreen + TopBoarder + LinesperScreen)
 	{
 		GimeAssertVertInterupt();
+		InVBlank = true;
+	}
+	else if (mLineCount == 7 + TopOffScreen + TopBoarder)
+	{
+		InVBlank = false;
 	}
 }
 
@@ -10642,6 +10647,7 @@ void GimeGpu::GimeReset()
 	mFrameFinished = false;
 	mLineCount = 0;
 	mCpuLine.Index = 0;
+	InVBlank = false;
 	if (mHSync || mVSync)
 	{
 		gGimeGpu.BeginCpuLine();
