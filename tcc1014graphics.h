@@ -75,6 +75,8 @@ struct GimeGpu
 	unsigned short BoarderColor16 = 0;
 	unsigned char BoarderColor8 = 0;
 	unsigned int DistoOffset = 0;
+	bool InVBlank = false;
+	bool InHBlank = false;
 #if !USE_NEWTIMING
 	unsigned char BoarderChange = 3;
 #endif

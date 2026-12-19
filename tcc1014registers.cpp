@@ -181,6 +181,10 @@ void GimeWrite(unsigned char port,unsigned char data)
 		// interrupt on timer being enabled (Arkanoid sound)
 		if ((changed & GIME_INTR_TIMER) && GimeTimerCounter() == 0)
 			GimeAssertTimerInterupt();
+		if ((changed & GIME_INTR_VSYNC) && gGimeGpu.InVBlank)
+			GimeAssertVertInterupt();
+		if ((changed & GIME_INTR_HSYNC) && gGimeGpu.InHBlank)
+			GimeAssertHorzInterupt();
 	};
 	auto bit = [data](int n) { return (data >> n) & 1; };
 	auto bits = [data](int n, int m) { return (data >> n) & ((1 << (m - n + 1)) - 1); };
