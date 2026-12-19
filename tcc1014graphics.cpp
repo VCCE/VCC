@@ -250,7 +250,7 @@ void GimeGpu::HSyncQueueEvents(int offset)
 	// queue next hsync fall, rise and gime hsync interrupt
 	gEvents.Queue(CLK_LINE, [=]() { HSyncFall(); });
 	gEvents.Queue(CLK_HSYNC, [=]() { HSYNC(1); });
-	gEvents.Queue(mLeftEdge, [=]() { InHBlank = false; });
+	gEvents.Queue(mLeftEdge - 8, [=]() { Hoffset = NewHoffset; InHBlank = false; });
 	gEvents.Queue(mClockHSync, [=]() { InHBlank = true; GimeAssertHorzInterupt(); });
 	gEvents.Queue(mClockVSyncFall, [=]() { VBlank(); });
 }
@@ -9972,8 +9972,6 @@ case 192+63: //Bpp=3 Sr=15
 			}
 		}
 	}
-	Hoffset = NewHoffset;
-
 #endif
 }
 // END of 32 Bit render loop *****************************************************************************************
