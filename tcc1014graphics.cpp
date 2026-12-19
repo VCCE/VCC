@@ -250,7 +250,8 @@ void GimeGpu::HSyncQueueEvents(int offset)
 	// queue next hsync fall, rise and gime hsync interrupt
 	gEvents.Queue(CLK_LINE, [=]() { HSyncFall(); });
 	gEvents.Queue(CLK_HSYNC, [=]() { HSYNC(1); });
-	gEvents.Queue(mClockHSync, [=]() { GimeAssertHorzInterupt(); });
+	gEvents.Queue(mLeftEdge, [=]() { InHBlank = false; });
+	gEvents.Queue(mClockHSync, [=]() { InHBlank = true; GimeAssertHorzInterupt(); });
 	gEvents.Queue(mClockVSyncFall, [=]() { VBlank(); });
 }
 
@@ -10648,6 +10649,7 @@ void GimeGpu::GimeReset()
 	mLineCount = 0;
 	mCpuLine.Index = 0;
 	InVBlank = false;
+	InHBlank = false;
 	if (mHSync || mVSync)
 	{
 		gGimeGpu.BeginCpuLine();
