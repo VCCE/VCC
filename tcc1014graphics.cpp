@@ -10571,7 +10571,7 @@ void GimeGpu::SetupDisplay()
 	{
 		case 3: UnderlineRow = 7; break;
 		case 4: case 5: UnderlineRow = 8; break;
-		case 6: UnderlineRow = 9; break;
+		case 6: case 7: UnderlineRow = 9; break;
 		default: UnderlineRow = -1; break;
 	}
 
