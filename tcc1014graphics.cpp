@@ -10504,7 +10504,7 @@ void GimeGpu::SetupDisplay()
 #endif
 		NewStartofVidram= (512*CC2Offset)+(VerticalOffsetRegister & 0xE0FF)*8; 
 		GraphicsMode=( CC2VDGPiaMode & 16 )>>4; //PIA Set on graphics clear on text
-		VresIndex=0;
+		VresIndex = (CC3Vres & 96) >> 5;
 		LinesperRow= CC2LinesperRow[CC2VDGMode];
 
 		if (GraphicsMode)
