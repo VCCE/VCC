@@ -450,8 +450,24 @@ unsigned int GetDACSample()
 	// write, so without this a level left behind by DAC audio (e.g. a
 	// player that was interrupted) is added to cartridge audio such as
 	// the Orchestra-90 and pushes it out of range.
-	int dacSample = (GetMuxState() == PIA_MUX_DAC) ? Asample : 0;
+
+	// Joystick reads, though, switch sound off and step the mux through the
+	// axes for around 100us at a time. On a real CoCo the output's coupling
+	// capacitor rides through gaps that short; cutting the DAC instantly
+	// turns every read into a full-depth dropout, heard as a buzz under DAC
+	// music (e.g. Ghostbusters). So the DAC is only dropped once it has been
+	// off the output for longer than a joystick read (2ms).
+	static unsigned int dacOffSamples = 0;
+	const bool dacRouted = (regb[3] & 8) != 0 && GetMuxState() == PIA_MUX_DAC;
+	if (dacRouted)
+		dacOffSamples = 0;
+	else if (dacOffSamples < 0x7FFFFFFF)
+		dacOffSamples++;
+	const unsigned int rate = GetAudioRate();
+	const unsigned int holdSamples = (rate ? rate : 44100) / 500;	// 2ms
+	int dacSample = (dacOffSamples <= holdSamples) ? Asample : 0;
 	int bitSample = Ssample;
+
 	// Saturate rather than wrap: the sum is sent as a signed 16-bit sample
 	// (value << 7), so anything above 255 would wrap to a large negative
 	// value and click or distort.
