@@ -1,4 +1,7 @@
-/*
+//#define USE_LOGGING
+//#define USE_STAMPEDLOG
+//#define USE_LOGFILE
+/*------------------------------------------------------------------------------------
 Copyright 2015 by Joseph Forgione
 This file is part of VCC (Virtual Color Computer).
 
@@ -14,14 +17,14 @@ This file is part of VCC (Virtual Color Computer).
 
     You should have received a copy of the GNU General Public License
     along with VCC (Virtual Color Computer).  If not, see <http://www.gnu.org/licenses/>.
-*/
+----------------------------------------------------------------------------------------*/
 
 /********************************************************************************
 *  File name: wd1793.c															*
 *  Copyright 2005 by Joseph Forgione											*
 *  This will Emulate the Western Digital wd1793 Floppy Disk Controller chip		*
 *  and  support circuts as implemented in the Tandy Color Computer 1,2 and 3.	*
-*  Last change date 03/16/2005													*				
+*  Last change date 03/16/2005													*
 *  Last change date 07/14/2005 Changes NMI assert fucntion						*
 *  Last change date 07/26/2005 Complete rewrite to get F**king nitros09 to boot	*
 *  Last change date 02/04/2006 rewritten again for DMK and writetrack support	*
@@ -31,7 +34,6 @@ This file is part of VCC (Virtual Color Computer).
 *  Last change date 02/07/2026 EJJ Sanitize variable names						*
 *																				*
 ********************************************************************************/
-//#define USE_LOGGING
 
 #include <Windows.h>
 #include <stdio.h>
@@ -43,6 +45,7 @@ This file is part of VCC (Virtual Color Computer).
 #include "wd1793.h"
 #include "fd502.h"
 #include "fdrawcmd.h"	// http://simonowen.com/fdrawcmd/
+
 /****************Fuction Protos for this Module************/
 
 unsigned char GetBytefromSector ();
@@ -101,6 +104,8 @@ static unsigned char CyclestoSettle=SETTLETIME;
 static unsigned char CyclesperStep=STEPTIME;
 static unsigned char MSectorFlag=0;
 static unsigned char LostDataFlag=0;
+static bool WaitForId = false;		// READ ADDRESS: the next ID field is still to come
+static unsigned char IdAtCommand = 0;	// the sector under the head when it was sent
 static int ExecTimeWaiter=0;
 static long TransferBufferIndex=0;
 static long TransferBufferSize=0;
@@ -116,7 +121,16 @@ static FD_READ_WRITE_PARAMS rwp;
 static bool DirtyDisk=true;
 char ImageFormat[5][4]={"JVC","VDK","DMK","OS9","RAW"};
 
-/*************************************************************/
+//================================================================
+
+// Log port traffic if USE_STAMPEDLOG defined. Last arg of
+// PrintStampedLog() logs to file if true, defaults to console/debugger
+
+uint32_t data_sum = 0;    // sum of DATREG reads at command done
+uint32_t hsync_clock=0;   // Increment on hsync (PingFdc)
+
+//-------------------------------------------------------------
+
 unsigned char disk_io_read(unsigned char port)
 {
 	unsigned char temp;
@@ -135,11 +149,13 @@ unsigned char disk_io_read(unsigned char port)
 			temp=SectorReg;
 			break;
 
-		case 0x4B:						//Reading data from disk
-			if (CurrentCommand==IDLE)
+		case 0x4B:
+			if (CurrentCommand==IDLE) {
+                // Nitros rb1773 driver uses DataReg echo to verify drive exists
 				temp=DataReg;
-			else
+			} else {
 				temp=GetBytefromDisk();
+			}
 			break;
 
 		case 0x40:	//Control Register can't be read
@@ -148,11 +164,28 @@ unsigned char disk_io_read(unsigned char port)
 		default:
 			return 0;
 	}	//END Switch port
+
+#ifdef USE_STAMPEDLOG
+	if (port == 0x4B) {
+		if (CurrentCommand==IDLE) {
+            LOG_STAMPED(hsync_clock,"wd1793 idle read data %02x",temp);
+		} else {
+            LOG_STAMPED(hsync_clock,"wd1793 read data"); //gives count
+			data_sum += temp;
+		}
+	} else {
+        LOG_STAMPED(hsync_clock,"wd1793 read port %02x %02x",port,temp);
+	}
+#endif
+
 	return temp;
 }
 
 void disk_io_write(unsigned char data,unsigned char port)
 {
+	if (port >= 0x40 && port <= 0x50)
+		LOG_STAMPED(hsync_clock,"wd1792 write port %02x %02x",port,data);
+
 	switch (port)
 	{
 	case	0x48:	//Command Register
@@ -168,10 +201,13 @@ void disk_io_write(unsigned char data,unsigned char port)
 	break;
 
 	case	0x4B:	//Writing Data to disk
-		if (CurrentCommand==IDLE)
+		if (CurrentCommand==IDLE) {
+            LOG_STAMPED(hsync_clock,"wd1793 idle write data %02x",data);
 			DataReg=data;
-		else
+		} else {
+            LOG_STAMPED(hsync_clock,"wd1793 write data"); //logs count
 			WriteBytetoDisk(data);
+		}
 	break;
 			
 	case	0x40:
@@ -199,7 +235,7 @@ void DecodeControlReg(unsigned char Tmp)
 
 	KBLeds=0;
 	MotorOn=0;
-	CurrentDisk=NONE;
+	CurrentDisk=NONE;  // 4
 	Side=0;
 	InteruptEnable=0;
 	HaltEnable=0;
@@ -241,6 +277,10 @@ void DecodeControlReg(unsigned char Tmp)
 	if (Tmp & CTRL_HALT_FLAG)
 		HaltEnable=1;
 
+	LOG_STAMPED(hsync_clock,
+		"wd1793 control dr:%d si:%d halt:%d ienab:%d Mot:%d",
+		CurrentDisk, Side, HaltEnable, InteruptEnable, MotorOn);
+
 	return;
 }
 
@@ -269,9 +309,9 @@ void unmount_disk_image(unsigned char drive)
 void DiskStatus(char* text_buffer, size_t buffer_size)
 {
 	if (MotorOn==1)
-		sprintf(text_buffer,"FD-502:Drv:%1.1i %s Trk:%2.2i Sec:%2.2i Hd:%1.1i",CurrentDisk,ImageFormat[gVirtualDrive[CurrentDisk].ImageType],gVirtualDrive[CurrentDisk].HeadPosition,SectorReg,Side);
+		sprintf(text_buffer,"FD:%u %s T:%2.2u S:%2.2u H:%u",CurrentDisk,ImageFormat[gVirtualDrive[CurrentDisk].ImageType],gVirtualDrive[CurrentDisk].HeadPosition,SectorReg,Side);
 	else
-		sprintf(text_buffer,"FD-502:Idle");
+		sprintf(text_buffer,"FD:idle");
 }
 
 unsigned char MountDisk(const char *FileName,unsigned char disk)
@@ -298,10 +338,10 @@ unsigned char MountDisk(const char *FileName,unsigned char disk)
 
 	if (gVirtualDrive[disk].RawDrive==0)
 	{
-		gVirtualDrive[disk].FileHandle = CreateFile( FileName,GENERIC_READ | GENERIC_WRITE,0,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+		gVirtualDrive[disk].FileHandle = CreateFile( FileName,GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
 		if (gVirtualDrive[disk].FileHandle==INVALID_HANDLE_VALUE)
 		{	//Can't open read/write might be read only
-			gVirtualDrive[disk].FileHandle = CreateFile(FileName,GENERIC_READ,0,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+			gVirtualDrive[disk].FileHandle = CreateFile(FileName,GENERIC_READ, FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
 			gVirtualDrive[disk].WriteProtect=0xFF;
 		}
 		if (gVirtualDrive[disk].FileHandle==INVALID_HANDLE_VALUE)
@@ -416,13 +456,30 @@ long ReadSector (unsigned char Side,	//0 or 1
 
 			FileOffset= gVirtualDrive[CurrentDisk].HeaderSize + ( (Track * gVirtualDrive[CurrentDisk].Sides * gVirtualDrive[CurrentDisk].TrackSize)+ (Side * gVirtualDrive[CurrentDisk].TrackSize) + (BytesperSector[gVirtualDrive[CurrentDisk].SectorSize] * (Sector - gVirtualDrive[CurrentDisk].FirstSector) ) ) ;
 
-			DLOG_C("FDC S%d trk:%d side:%d sect:%d hsiz:%d nside:%d tsiz:%d ssiz:%d fsec:%d\n",
-					FileOffset, Track, Side, Sector,
-					gVirtualDrive[CurrentDisk].HeaderSize,
-					gVirtualDrive[CurrentDisk].Sides,
-					gVirtualDrive[CurrentDisk].TrackSize,
-					BytesperSector[gVirtualDrive[CurrentDisk].SectorSize],
-					gVirtualDrive[CurrentDisk].FirstSector);
+#ifdef USE_STAMPEDLOG
+{
+//    char log[64];
+	unsigned int lsn;
+    if (gVirtualDrive[CurrentDisk].Sides == 2)
+        lsn = (Track * 2 + Side) * 18 + (Sector - 1);
+    else
+        lsn = Track * 18 + Sector - 1;
+//    snprintf(log,sizeof(log),"wd1793 Read dr:%d si:%d t:%d s:%d lsn:%u",
+//		CurrentDisk,Side,Track,Sector,lsn);
+//	LOG_STAMPED(hsync_clock,log);
+	LOG_STAMPED(hsync_clock,"wd1793 Read dr:%d si:%d t:%d s:%d lsn:%u",
+		CurrentDisk,Side,Track,Sector,lsn);
+}
+#endif
+
+//			DLOG_C("FDC S%d trk:%d side:%d sect:%d hsiz:%d nside:%d tsiz:%d ssiz:%d fsec:%d\n",
+//            FlopDrive,FlopSide,FlopTrack,FlopSector,lsn);
+//					FileOffset, Track, Side, Sector,
+//					gVirtualDrive[CurrentDisk].HeaderSize,
+//					gVirtualDrive[CurrentDisk].Sides,
+//					gVirtualDrive[CurrentDisk].TrackSize,
+//					BytesperSector[gVirtualDrive[CurrentDisk].SectorSize],
+//					gVirtualDrive[CurrentDisk].FirstSector);
 
 			SetFilePointer(gVirtualDrive[CurrentDisk].FileHandle,FileOffset,nullptr,FILE_BEGIN);
 			ReadFile(gVirtualDrive[CurrentDisk].FileHandle,ReturnBuffer,BytesperSector[gVirtualDrive[CurrentDisk].SectorSize],&BytesRead,nullptr);
@@ -443,7 +500,7 @@ long ReadSector (unsigned char Side,	//0 or 1
 				return 0;
 			CurrentSector.Sector=Sector;
 			if (GetSectorInfo (&CurrentSector,TempBuffer)==0)
-				return 0;
+			return 0;
 			memcpy(ReturnBuffer,&TempBuffer[CurrentSector.DAM],CurrentSector.Lenth);
 			return(CurrentSector.Lenth);
 
@@ -686,9 +743,19 @@ long ReadTrack (	unsigned char Side,		//0 or 1
 	return BytesRead;
 }
 
+// ID of the sector under the head, from the disk's position (one turn = INDEXTIME lines)
+static unsigned char SectorUnderHead()
+{
+	unsigned int Sectors = gVirtualDrive[CurrentDisk].Sectors;
+	if (Sectors == 0)
+		Sectors = 18;
+	return gVirtualDrive[CurrentDisk].FirstSector + (IndexCounter * Sectors / INDEXTIME) % Sectors;
+}
+
 //This gets called at the end of every scan line so the controller has acurate timing.
 void PingFdc()
 {
+hsync_clock++;
 	static char wobble=0;
 	if (MotorOn==0)
 		return;
@@ -820,7 +887,8 @@ void PingFdc()
 		case READSECTORM:	
 			if (IOWaiter>WAITTIME)
 			{
-				LostDataFlag=1;
+				if (TransferBufferSize == 0 || TransferBufferIndex < TransferBufferSize)	// bytes really missed
+					LostDataFlag = 1;
 				GetBytefromSector();
 			}
 		break;
@@ -837,10 +905,19 @@ void PingFdc()
 		break;
 
 		case READADDRESS:
+			if (WaitForId)
+			{
+				IOWaiter = 0;
+				if (SectorUnderHead() == IdAtCommand)
+					break;
+				WaitForId = false;
+				StatusReg |= DRQ;
+			}
 			if (IOWaiter>WAITTIME)
 			{
-				LostDataFlag=1;
-				GetBytefromAddress ();	
+				if (TransferBufferSize == 0 || TransferBufferIndex < TransferBufferSize)	// bytes really missed
+					LostDataFlag = 1;
+				GetBytefromAddress();
 			}
 		break;
 
@@ -850,7 +927,8 @@ void PingFdc()
 		case READTRACK:
 			if (IOWaiter>WAITTIME)
 			{
-				LostDataFlag=1;
+				if (TransferBufferSize == 0 || TransferBufferIndex < TransferBufferSize)	// bytes really missed
+					LostDataFlag = 1;
 				GetBytefromTrack();
 			}
 		break;
@@ -950,7 +1028,10 @@ void DispatchCommand(unsigned char Tmp)
 //			MessageBox(0,"Hitting Get Address","Ok",0);
 			SetType3Flags(Tmp);
 			TransferBufferIndex=0;
-			StatusReg= BUSY | DRQ;
+			// It returns the next ID field to pass, so each command gives a new one
+			IdAtCommand = SectorUnderHead();
+			WaitForId = gVirtualDrive[CurrentDisk].FileHandle != nullptr && gVirtualDrive[CurrentDisk].Sectors > 1;
+			StatusReg = WaitForId ? BUSY : BUSY | DRQ;
 			GetBytefromDisk=&GetBytefromAddress;
 			ExecTimeWaiter=1;
 			IOWaiter=0;
@@ -964,6 +1045,8 @@ void DispatchCommand(unsigned char Tmp)
 			ExecTimeWaiter=1;
 			if ((Tmp & 15) != 0)
 				AssertInt(gSlotId, INT_NMI,IS_NMI);
+				LOG_STAMPED(hsync_clock,"wd1793 force interrupt");
+//DLOG_C("%8d wd1793 force interrupt\n", hsync_clock);
 //			WriteLog("FORCEINTERUPT",0);
 			break;
 
@@ -1013,6 +1096,8 @@ unsigned char GetBytefromSector ()
 		RetVal=TransferBuffer[TransferBufferIndex++];
 		StatusReg= BUSY | DRQ;
 		IOWaiter=0;
+		if (TransferBufferIndex >= TransferBufferSize)	// last byte read: DRQ drops, still busy
+			StatusReg = BUSY;
 //		WriteLog("Transfering 1 Byte",0);
 	}
 	else
@@ -1035,6 +1120,9 @@ unsigned char GetBytefromAddress ()
 	unsigned char RetVal=0;
 	unsigned short Crc=0;
 
+	if (WaitForId)
+		return 0;
+
 	if (TransferBufferSize == 0)
 	{
 		switch (gVirtualDrive[CurrentDisk].ImageType)
@@ -1044,7 +1132,8 @@ unsigned char GetBytefromAddress ()
 			case OS9:
 				TransferBuffer[0]= gVirtualDrive[CurrentDisk].HeadPosition;
 				TransferBuffer[1]= gVirtualDrive[CurrentDisk].Sides;
-				TransferBuffer[2]= IndexCounter/176;
+				//TransferBuffer[2]= IndexCounter/176;
+				TransferBuffer[2] = SectorUnderHead();
 				TransferBuffer[3]= gVirtualDrive[CurrentDisk].SectorSize;
 				TransferBuffer[4]= (Crc >> 8);	
 				TransferBuffer[5]= (Crc & 0xFF);
@@ -1054,7 +1143,8 @@ unsigned char GetBytefromAddress ()
 			case DMK:
 				TransferBuffer[0]= gVirtualDrive[CurrentDisk].HeadPosition; //CurrentSector.Track; not right need to get from image
 				TransferBuffer[1]= gVirtualDrive[CurrentDisk].Sides;
-				TransferBuffer[2]= IndexCounter/176;
+				//TransferBuffer[2]= IndexCounter/176;
+				TransferBuffer[2] = SectorUnderHead();
 				TransferBuffer[3]= IndexCounter/176; //gVirtualDrive[CurrentDrive].SectorSize;
 				Crc = 0;//CurrentSector.CRC;
 				TransferBuffer[4]= (Crc >> 8);	
@@ -1076,6 +1166,8 @@ unsigned char GetBytefromAddress ()
 		RetVal=TransferBuffer[TransferBufferIndex++];
 		StatusReg= BUSY | DRQ;
 		IOWaiter=0;
+		if (TransferBufferIndex >= TransferBufferSize)	// last byte read: DRQ drops, still busy
+			StatusReg = BUSY;
 	}
 	else
 	{
@@ -1112,6 +1204,8 @@ unsigned char GetBytefromTrack ()
 		RetVal=TransferBuffer[TransferBufferIndex++];
 		StatusReg= BUSY | DRQ;
 		IOWaiter=0;
+		if (TransferBufferIndex >= TransferBufferSize)	// last byte read: DRQ drops, still busy
+			StatusReg = BUSY;
 	}
 	else
 	{
@@ -1307,8 +1401,19 @@ long GetSectorInfo (SectorInfo *Sector,const unsigned char *TempBuffer)
 
 void CommandDone()
 {
+
+#ifdef USE_STAMPEDLOG
+{
+	LOG_STAMPED(hsync_clock,"wd1793 command DONE sum %d NMI:%d",data_sum,InteruptEnable);
+//	LOG_STAMPED(hsync_clock,"wd1793 debug 100 ms CPU pause");
+//	Sleep(100);
+    data_sum = 0;
+}
+#endif
+
 	if (InteruptEnable)
 		AssertInt(gSlotId, INT_NMI,IS_NMI);
+
 	TransferBufferSize=0;
 	CurrentCommand=IDLE;
 }

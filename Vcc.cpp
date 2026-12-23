@@ -74,6 +74,7 @@
 #include "throttle.h"
 #include "DirectDrawInterface.h"
 #include "Cassette.h"
+#include "Screenshot.h"
 
 #include "CommandLine.h"
 #include <vcc/util/logger.h>
@@ -87,6 +88,8 @@
 #include "Disassembler.h"
 #include "MMUMonitor.h"
 #include "ExecutionTrace.h"
+#include "DebugMgr.h"
+#include "CommandQueue.h"
 
 #include <vcc/bus/cartridge_menu.h>
 #include <vcc/bus/cartridge_messages.h>
@@ -116,6 +119,7 @@ BOOL CALLBACK About(HWND, UINT, WPARAM, LPARAM);
 BOOL CALLBACK FunctionKeys(HWND, UINT, WPARAM, LPARAM);
 LRESULT CALLBACK WndProc( HWND, UINT, WPARAM, LPARAM);
 
+void InitializeDap(Dap& dap);
 void SoftReset();
 void LoadIniFile();
 void SaveConfig();
@@ -190,7 +194,7 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance,
 					  _In_ int       nCmdShow)
 {
 
-	MSG  Msg;
+	MSG  Msg{};
 
 	EmuState.WindowInstance = hInstance;
 	unsigned threadID;
@@ -287,6 +291,10 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance,
 	}
 	EmuState.Exiting = true;
 
+	// Before the emulation thread: a debug session may be holding it at a
+	// breakpoint, and needs it running to detach.
+	VCC::EnableDebugServer(false);
+
 	PostThreadMessage(threadID, WM_QUIT, 0, 0);
 	SetEvent(hEMUQuit);							// Signal emulation thread to finish up.
 
@@ -306,6 +314,7 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance,
 			}
 		}
 	}
+
 	CloseHandle( hEvent ) ;
 	CloseHandle( hEMUQuit ) ;
 	CloseHandle( hEMUThread ) ;
@@ -380,9 +389,12 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 
 		// Rebuild dynamic menus
 		case WM_VCC_UPD_MENU:
+		{
+			if (!EmuState.WindowHandle) return TRUE;
 			BuildCartMenu();
 			DrawCartMenu(hWnd);
 			break;
+		}
 
 		// Set startup slot from MPI
 		case WM_VCC_SET_ACTIVE_SLOT: {
@@ -471,7 +483,10 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 				    break;
 				case ID_BITBANGER_CONFIG:
 					OpenBitBangerConfig();
-				    break;
+					break;
+				case ID_DEBUG_CONFIG:
+					OpenDebugConfig();
+					break;
 
 				case ID_FILE_EXIT:
 				case IDOK:
@@ -520,7 +535,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 					break;
 
 				case ID_FLIP_ARTIFACTS:
-					gGimeGpu.FlipArtifacts();
+					QEMU(gGimeGpu.FlipArtifacts());
 					break;
 
 				case ID_SWAP_JOYSTICKS:
@@ -555,6 +570,18 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 					VCC::OpenDisassemblerWindow(EmuState.WindowInstance, EmuState.WindowHandle);
 					break;
 
+				case ID_DEBUGGER_DEBUGSERVER:
+				{
+					HMENU hMenuBar = GetMenu(hWnd);
+					HMENU hDebuggerMenu = GetSubMenu(hMenuBar, 4);
+					DWORD state = GetMenuState(hDebuggerMenu, ID_DEBUGGER_DEBUGSERVER, MF_BYCOMMAND);
+					bool isChecked = (state & MF_CHECKED) != 0;
+					isChecked = !isChecked;
+					EnableDebugServer(isChecked);
+					CheckMenuItem(hDebuggerMenu, ID_DEBUGGER_DEBUGSERVER, isChecked ? MF_CHECKED : MF_UNCHECKED);
+					break;
+				}
+
 				default:
 				   return DefWindowProc(hWnd, message, wParam, lParam);
 			}
@@ -570,6 +597,13 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 				strncat(title,g_szAppName,80);
 				SetWindowTextA(hWnd,title); }
 #endif
+			if (CmdArg.DapEnabled)
+			{
+				HMENU hMenuBar = GetMenu(hWnd);
+				HMENU hDebuggerMenu = GetSubMenu(hMenuBar, 4);
+				CheckMenuItem(hDebuggerMenu, ID_DEBUGGER_DEBUGSERVER, MF_CHECKED);
+				EnableDebugServer(true);
+			}
 			break;
 
 		case WM_SETCURSOR:
@@ -671,9 +705,9 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 
 				case DIK_F6:
 					if (IsShiftKeyDown())
-						gGimeGpu.FlipArtifacts();
+						QEMU(gGimeGpu.FlipArtifacts());
 					else
-						gGimeGpu.SetMonitorType(!gGimeGpu.SetMonitorType(QUERY));
+						QEMU(gGimeGpu.SetMonitorType(!gGimeGpu.SetMonitorType(QUERY)));
 				break;
 
 				case DIK_F7:
@@ -1222,6 +1256,7 @@ unsigned __stdcall EmuLoop(HANDLE hEvent)
 				{
 				case 1:	//Soft Reset
 					SoftReset();
+					gEmuOnReset.Execute();
 					break;
 
 				case 2:	//Hard Reset
@@ -1229,6 +1264,7 @@ unsigned __stdcall EmuLoop(HANDLE hEvent)
 					UpdateConfig();    // Applies only video and Cpu changes
 					DoCls(&EmuState);  // Clear the screen
 					DoHardReset(&EmuState);
+					gEmuOnReset.Execute();
 					break;
 
 				case 3:
@@ -1245,6 +1281,11 @@ unsigned __stdcall EmuLoop(HANDLE hEvent)
 				}
 				EmuState.ResetPending = 0;
 			}
+
+			// RenderFrame runs these too, but not while off or paused
+			while (gEmuCommand.ExecuteNext())
+				;
+
 			if (EmuState.EmulationRunning == 1) {
 				FPS += RenderFrame(&EmuState,Now);
 			} else {

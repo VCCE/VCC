@@ -41,6 +41,10 @@ This file is part of VCC (Virtual Color Computer).
 #include "config.h"
 #include "tcc1014mmu.h"
 #include "Event.h"
+#include "CommandQueue.h"
+
+VCC::CommandQueue gEmuCommand;
+VCC::CommandQueue gEmuOnReset;
 
 #if USE_DEBUG_AUDIOTAPE
 #include "IDisplayDebug.h"
@@ -271,7 +275,11 @@ namespace VCC
 				}
 
 				while (!gGimeGpu.FrameFinished())
+				{
 					CPUExec(2); // TODO: remove arg, just loop 
+					if (gEmuCommand.Size())
+						gEmuCommand.ExecuteNext();
+				}
 			}
 
 			UnlockScreen(&EmuState);
@@ -427,6 +435,7 @@ void HSYNC(unsigned char level)
 {
 	if (level == 0)
 	{
+		EmuState.HsyncCounter++; 
 		EmuState.Debugger.TraceCaptureScreenEvent(VCC::TraceEvent::ScreenHSYNCLow, 0);
 		GimeAssertHorzInterupt();
 		irq_hs(0);
@@ -450,7 +459,7 @@ DisplayDetails GetDisplayDetails(const int clientWidth, const int clientHeight)
 {
 	const float pixelsPerLine = gGimeGpu.GetDisplayedPixelsPerLine();
 	const float horizontalBorderSize = gGimeGpu.GetHorizontalBorderSize();
-	const float activeLines = 192.0f;	//	FIXME: Needs a symbolic
+	float activeLines = (float)gGimeGpu.GetLinesPerScreen();
 
 	DisplayDetails details;
 

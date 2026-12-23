@@ -59,6 +59,7 @@
 #include <vcc/util/settings.h>
 #include <vcc/util/fileutil.h>
 #include <vcc/util/textutil.h>
+#include "CommandQueue.h"
 
 #include "config.h"
 
@@ -132,6 +133,8 @@ struct STRConfig
 	unsigned char	TapeFastLoad = 1;
 	unsigned char	GimeX = 0;		// emulate GIME-X extended GIME
 	unsigned char	GimeRevision = 0;	// 0 = 1986 GIME, 1 = 1987 GIME
+	char			DebugBindAddress[128];
+	char			DebugPort[8];
 };
 
 static STRConfig CurrentConfig;
@@ -241,12 +244,6 @@ void InitialLoadConfig(SystemState *LCState)
 	std::string usrdir = VCC::Util::GetUserDir();
 	//std::string appdir = VCC::Util::GetDirectoryPart(gcIniFilePath);
 
-	if ( Setting().read("DefaultPaths", "DLLPath", "").empty() ) {
-		Setting().write("DefaultPaths", "DLLPath", exedir);
-	}
-	if ( Setting().read("DefaultPaths", "RomPath", "").empty() ) {
-		Setting().write("DefaultPaths", "RomPath", usrdir);
-	}
 	if ( Setting().read("DefaultPaths", "CassPath", "").empty() ) {
 		Setting().write("DefaultPaths", "CassPath", usrdir);
 	}
@@ -384,6 +381,9 @@ unsigned char ReadIniFile()
 	CurrentConfig.ScanLines        = Setting().read("Video","ScanLines",0);
 	CurrentConfig.FrameSkip        = Setting().read("Video","FrameSkip",1);
 
+	Setting().read("Debug", "BindAddress", "127.0.0.1", CurrentConfig.DebugBindAddress, sizeof(CurrentConfig.DebugBindAddress));
+	Setting().read("Debug", "Port", "6666", CurrentConfig.DebugPort, sizeof(CurrentConfig.DebugPort));
+
 	CurrentConfig.Aspect           = Setting().read("Video","ForceAspect",1);
 	CurrentConfig.RememberSize     = Setting().read("Video","RememberSize",1);
 	CurrentConfig.WindowRect.w     = Setting().read("Video","WindowSizeX", 640);
@@ -487,6 +487,11 @@ void WriteCPUSettings() {
 	Setting().write("Misc","Overclock", CurrentConfig.EnableOverclock);
 	Setting().write("Misc","ExternalBasicImage", CurrentConfig.ExtRomFile);
 }
+void WriteDebugSettings()
+{
+	Setting().write("Debug", "BindAddress", CurrentConfig.DebugBindAddress);
+	Setting().write("Debug", "Port", CurrentConfig.DebugPort);
+}
 void WriteAudioSettings() {
 	Setting().write("Audio", "SndCard", CurrentConfig.SoundCardName);
 	Setting().write("Audio", "Rate", CurrentConfig.AudioRate);
@@ -587,10 +592,12 @@ void SetKeyMapFilePath(const char *Path)
 void UpdateConfig ()
 {
 	// Video
-	gGimeGpu.SetPaletteType();
-	gGimeGpu.SetMonitorType(CurrentConfig.MonitorType);
 	SetAspect(CurrentConfig.Aspect);
-	gGimeGpu.SetScanLines(CurrentConfig.ScanLines);
+	auto monitorType = CurrentConfig.MonitorType;
+	auto scanLines = CurrentConfig.ScanLines;
+	QEMU(gGimeGpu.SetPaletteType();
+		gGimeGpu.SetMonitorType(monitorType);
+		gGimeGpu.SetScanLines(scanLines));
 	SetFrameSkip(CurrentConfig.FrameSkip);
 	EmuState.MousePointer = CurrentConfig.ShowMousePointer;
 	// Cpu
@@ -847,6 +854,78 @@ void DecreaseOverclockSpeed()
 	EmuState.ResetPending = 4;  // So emulation knows the speed changed
 	//SetCPUMultiplyer(CurrentConfig.CPUMultiplyer) may work here instead
 }
+
+//
+// Debugger Config
+//
+HWND hDebugDlg = nullptr;
+
+const char* DebugBindAddress()
+{
+	return CurrentConfig.DebugBindAddress;
+}
+
+const char* DebugPort()
+{
+	return CurrentConfig.DebugPort;
+}
+
+LRESULT CALLBACK DebugConfig(HWND hDlg, UINT message, WPARAM wParam, LPARAM /*lParam*/)
+{
+	switch (message) 
+	{
+		case WM_INITDIALOG:
+			SendDlgItemMessage(hDlg, IDC_BIND_ADDR, WM_SETTEXT, 0, (LPARAM)(LPCSTR)CurrentConfig.DebugBindAddress);
+			SendDlgItemMessage(hDlg, IDC_PORT, WM_SETTEXT, 0, (LPARAM)(LPCSTR)CurrentConfig.DebugPort);
+			break;
+
+		case WM_COMMAND:
+			switch (LOWORD(wParam)) 
+{
+				case IDCANCEL:
+				case IDCLOSE:
+					hDebugDlg = nullptr;
+					DestroyWindow(hDlg);
+					break;
+				case IDOK:
+				case IDAPPLY:
+				{
+					auto StrCpy = [](auto& dest, const char* source)
+					{
+						auto c = sizeof(dest) - 1;
+						strncpy(dest, source, c);
+						dest[c] = 0;
+					};
+
+					char tmp[100];
+					SendDlgItemMessage(hDlg, IDC_BIND_ADDR, WM_GETTEXT, sizeof(tmp), (LPARAM)tmp);
+					StrCpy(CurrentConfig.DebugBindAddress, tmp);
+					SendDlgItemMessage(hDlg, IDC_PORT, WM_GETTEXT, sizeof(tmp), (LPARAM)tmp);
+					StrCpy(CurrentConfig.DebugPort, tmp);
+					WriteDebugSettings();
+					if (LOWORD(wParam) == IDOK) {
+						hDebugDlg = nullptr;
+						DestroyWindow(hDlg);
+					}
+					break;
+				}
+			}
+			break;	//End WM_COMMAND
+	}
+	return 0;
+}
+void OpenDebugConfig()
+{
+	if (hDebugDlg == nullptr)
+	{
+		hDebugDlg = CreateDialog(EmuState.WindowInstance, (LPCTSTR)IDD_DEBUGGER,
+			EmuState.WindowHandle, (DLGPROC)DebugConfig);
+	}
+	ShowWindow(hDebugDlg, SW_SHOWNORMAL);
+	SetFocus(hDebugDlg);
+}
+
+
 
 /********************************************/
 /*               Tape Config                */

@@ -44,6 +44,7 @@ struct GimeGpu
 	GimeGpu(SyncFunction hSync, SyncFunction vSync);
 #endif
 	GimeGpu();
+	void Close();
 
 	unsigned int VidMask = 0x1FFFF;
 	unsigned char VresIndex = 0;
@@ -75,6 +76,8 @@ struct GimeGpu
 	unsigned short BoarderColor16 = 0;
 	unsigned char BoarderColor8 = 0;
 	unsigned int DistoOffset = 0;
+	bool InVBlank = false;
+	bool InHBlank = false;
 #if !USE_NEWTIMING
 	unsigned char BoarderChange = 3;
 #endif
@@ -131,6 +134,7 @@ struct GimeGpu
 	}
 
 
+	int GetLinesPerScreen() const { return LinesperScreen; }
 	int GetBytesPerRow() const;
 	int GetGraphicsMode() const;
 	unsigned char GetHorizontalBorderSize() const;
@@ -209,7 +213,7 @@ struct GimeGpu
 #endif
 
 private:
-	void RenderNTSCPixel2x2(Surface32 surface32, size_t surfaceDest, int XpitchDest, char colorIndex, char scanLines);
+	void RenderNTSCPixel2x2(Surface32 surface32, size_t surfaceDest, int XpitchDest, unsigned int colorIndex, char scanLines);
 	void RenderPMODE4NTSC(Surface32 surface32, size_t surfaceDest, int XpitchDest, const unsigned char* cocoSrc, char scanLines);
 	// GIME-X extended graphics line (256 colour / wide rows), 32 bit surface
 	void RenderGimeXLine32(const unsigned char* buffer, Surface32& surface, unsigned int start, unsigned int yStride, long xpitch, bool scanLines);
@@ -264,10 +268,12 @@ private:
 	static auto constexpr CLK_TIMER_DECR_DELAY = 912 - 16;
 	static auto constexpr CLK_VSYNC_RISE = CLK_LINE * VSYNC_RISE;
 
+	using UpdateVector = Vector<Pair<VCC::Event::Clocks, UpdateFunction>>;
+
 	struct CpuLineUpdates
 	{
 		size_t Index;
-		Vector<Pair<VCC::Event::Clocks, UpdateFunction>> Data;
+		UpdateVector Data;
 		VCC::Event::Clocks LineStartClock;
 	};
 

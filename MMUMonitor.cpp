@@ -28,10 +28,10 @@
 namespace VCC::Debugger::UI { 
 namespace {
 
-	const std::string cWindowSizeX("WindowSizeX");
-	const std::string cWindowSizeY("WindowSizeY");
-	const std::string cWindowPosX("WindowPosX");
-	const std::string cWindowPosY("WindowPosY");
+	const std::string_view cWindowSizeX("WindowSizeX");
+	const std::string_view cWindowSizeY("WindowSizeY");
+	const std::string_view cWindowPosX("WindowPosX");
+	const std::string_view cWindowPosY("WindowPosY");
 
 	// Color constants
 	const COLORREF rgbBlack  = RGB(  0,   0,   0);
@@ -231,7 +231,7 @@ namespace {
 
 			auto& s = Setting();
 			std::string section("MMUMonitor");
-			auto write = [&](const std::string& key, int value)
+			auto write = [&](auto& key, int value)
 			{
 				s.write(section, key, value);
 			};
@@ -257,7 +257,7 @@ namespace {
 			{
 				auto& s = Setting();
 				std::string section("MMUMonitor");
-				auto read = [&](const std::string& key, int& value)
+				auto read = [&](auto& key, int& value)
 				{
 					value = s.read(section, key, value);
 				};

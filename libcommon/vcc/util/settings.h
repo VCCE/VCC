@@ -17,6 +17,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 #pragma once
 #include <string>
+#include <string_view>
 #include <Windows.h>
 
 namespace VCC::Util
@@ -31,57 +32,57 @@ namespace VCC::Util
 
 		// write string value
 		bool write
-			(const std::string& section,
-			 const std::string& key,
-			 const std::string& value) const;
+			(std::string_view section,
+				std::string_view key,
+				std::string_view value) const;
 
 		// write int value
 		bool write
-			(const std::string& section,
-			 const std::string& key,
-			 int value) const;
+			(std::string_view section,
+				std::string_view key,
+				int value) const;
 
 		// write bool value
 		bool write_bool
-			(const std::string& section,
-			 const std::string& key,
-			 bool value) const;
+			(std::string_view section,
+				std::string_view key,
+				bool value) const;
 
 		// get char * value
 		bool read
-			(const std::string& section,
-			 const std::string& key,
-			 const std::string& default_value,
-			 char* buffer,
-			 size_t buffer_size) const;
+			(std::string_view section,
+				std::string_view key,
+				std::string_view default_value,
+				char* buffer,
+				size_t buffer_size) const;
 
 		// get string value
 		std::string read
-			(const std::string& section,
-			 const std::string& key,
-			 const std::string& default_value = {}) const;
+			(std::string_view section,
+				std::string_view key,
+				std::string_view default_value = {}) const;
 
 		// get int value
 		int read
-			(const std::string& section,
-			 const std::string& key,
-			 int default_value) const;
+			(std::string_view section,
+				std::string_view key,
+				int default_value) const;
 
 		// delete key
 		bool delete_key
-			(const std::string& section,
-			 const std::string& key) const
+			(std::string_view section,
+				std::string_view key) const
 		{
 			return ::WritePrivateProfileString
-				(section.c_str(), key.c_str(), NULL, path_.c_str());
+				(section.data(), key.data(), NULL, path_.c_str());
 		}
 
 		// delete section
 		bool delete_section
-			(const std::string& section) const
+			(std::string_view section) const
 		{
 			return ::WritePrivateProfileString
-				(section.c_str(), NULL, NULL, path_.c_str());
+				(section.data(), NULL, NULL, path_.c_str());
 		}
 
 		// flush cache

@@ -18,6 +18,7 @@ This file is part of VCC (Virtual Color Computer).
 
 #include <Windows.h>
 #include "defines.h"
+#include "MachineDefs.h"
 #include "tcc1014mmu.h"
 #include "tcc1014registers.h"
 #include "gimex.h"
@@ -157,6 +158,14 @@ void GimeRegistersReset()
 	VerticalOffsetRegister = 0;
 }
 
+uint32_t CpuToRealAddress(uint16_t address)
+{
+	unsigned char GetMmuTask();
+	int task = GetMmuTask() & 1;
+	int reg = address >> 13;
+	return GimeRegisters[0xA0 + task * 8 + reg] * 0x2000 + (address & 0x1FFF);
+}
+
 void GimeWrite(unsigned char port,unsigned char data)
 {
 #if USE_NEWTIMING
@@ -173,6 +182,10 @@ void GimeWrite(unsigned char port,unsigned char data)
 		// interrupt on timer being enabled (Arkanoid sound)
 		if ((changed & GIME_INTR_TIMER) && GimeTimerCounter() == 0)
 			GimeAssertTimerInterupt();
+		if ((changed & GIME_INTR_VSYNC) && gGimeGpu.InVBlank)
+			GimeAssertVertInterupt();
+		if ((changed & GIME_INTR_HSYNC) && gGimeGpu.InHBlank)
+			GimeAssertHorzInterupt();
 	};
 	auto bit = [data](int n) { return (data >> n) & 1; };
 	auto bits = [data](int n, int m) { return (data >> n) & ((1 << (m - n + 1)) - 1); };
@@ -323,8 +336,7 @@ unsigned char GimeRead(unsigned char port)
 {
 	auto lastBus = []()
 	{
-		VCC::CPUState MC6809GetState();
-		auto cpuState = MC6809GetState();
+		auto cpuState = CPUGetState();
 		return cpuState.PC < 0xFF00 ? MemRead8(cpuState.PC) : 0;
 	};
 

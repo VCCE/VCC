@@ -347,6 +347,9 @@ void UnlockScreen(SystemState *USState)
 	if (g_DirectXDisplay && InfoBand)
 		g_DirectXDisplay->RenderStatusLine(StatusText);
 
+	if (!g_Display)
+		return;
+
 	if (g_Display->UnlockSurface() != IDisplay::OK)
 		return;
 
@@ -554,6 +557,8 @@ POINT GetForcedAspectBorderPadding()
 
 void CloseScreen()
 {
+	gGimeGpu.Close();
+
 	if (g_Display)
 	{
 		g_Display->Cleanup();
@@ -599,4 +604,9 @@ void DumpScreenshot(const char* fname)
 		sprintf(msg, "Unable to take screenshot! (%d)", result);
 		MessageBox(nullptr, msg, "Error", 0);
 	}
+}
+
+VCC::IDisplay* GetDisplay()
+{
+	return g_Display;
 }

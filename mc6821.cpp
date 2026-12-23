@@ -134,6 +134,9 @@ void WritePrintMon(char *);
 LRESULT CALLBACK PrintMon(HWND, UINT , WPARAM , LPARAM );
 static BOOL MonState=FALSE;
 
+VCC::Event::Clocks DacStartTime{};
+uint8_t DacLastValue{}, DacCurrValue{};
+
 // Shift Row Col
 unsigned char pia0_read(unsigned char port)
 {
@@ -279,6 +282,9 @@ void pia1_write(unsigned char data,unsigned char port)
 	case 0: // cpu write FF20
 		if (dda)
 		{
+			DacStartTime = VCC::gEvents.GetUniformClocks();
+			DacLastValue = DacCurrValue;
+			DacCurrValue = data>>2;
             vccJoystickStartTandy(data);
             regb[port]=data;
 			CaptureBit((regb[0]&2)>>1);
@@ -439,13 +445,12 @@ unsigned int GetDACSample()
 	auto pakSample = PackAudioSample();
 	int pakLeft = pakSample >> 8;
 	int pakRight = pakSample & 0xFF;
-	// The analog mux routes one source to the sound output, and that output
-	// only reaches the speaker while sound is enabled ($FF23 bit 3). Asample
-	// keeps the last DAC write, so a level left behind by DAC audio (e.g. a
-	// player that was interrupted) must not be added to cartridge audio such
-	// as the Orchestra-90, which selects the cartridge source: the sum would
-	// go out of range.
-	//
+	// The analog mux routes one source to the sound output; the 6-bit DAC
+	// is only heard while the mux selects it. Asample keeps the last DAC
+	// write, so without this a level left behind by DAC audio (e.g. a
+	// player that was interrupted) is added to cartridge audio such as
+	// the Orchestra-90 and pushes it out of range.
+
 	// Joystick reads, though, switch sound off and step the mux through the
 	// axes for around 100us at a time. On a real CoCo the output's coupling
 	// capacitor rides through gaps that short; cutting the DAC instantly
@@ -462,6 +467,7 @@ unsigned int GetDACSample()
 	const unsigned int holdSamples = (rate ? rate : 44100) / 500;	// 2ms
 	int dacSample = (dacOffSamples <= holdSamples) ? Asample : 0;
 	int bitSample = Ssample;
+
 	// Saturate rather than wrap: the sum is sent as a signed 16-bit sample
 	// (value << 7), so anything above 255 would wrap to a large negative
 	// value and click or distort.

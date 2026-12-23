@@ -29,35 +29,35 @@ namespace VCC::Util
 
 	// save string value
 	bool settings::write(
-		const std::string& section,
-		const std::string& key,
-		const std::string& value) const
+		std::string_view section,
+		std::string_view key,
+		std::string_view value) const
 	{
 		return ::WritePrivateProfileString(
-				section.c_str(),
-				key.c_str(),
-				value.c_str(),
+				section.data(),
+				key.data(),
+				value.data(),
 				path_.c_str());
 	}
 
 	// save int value
 	bool settings::write
-		(const std::string& section,
-		 const std::string& key,
+		(std::string_view section,
+		 std::string_view key,
 		 int value) const
 	{
 		return ::WritePrivateProfileString(
-			section.c_str(),
-			key.c_str(),
+			section.data(),
+			key.data(),
 			std::to_string(value).c_str(),
 			path_.c_str());
 	}
 
 	// save bool value
 	bool settings::write_bool
-		(const std::string& section,
-		 const std::string& key,
-		 bool value) const
+		(std::string_view section,
+			std::string_view key,
+			bool value) const
 	{ 
 		int ival = value ? 1 : 0;
 		return write(section, key, ival);
@@ -65,16 +65,16 @@ namespace VCC::Util
 
 	// get char * value
 	bool settings::read
-		(const std::string& section,
-		 const std::string& key,
-		 const std::string& default_value,
-		 char* buffer,
-		 size_t buffer_size) const
+		(std::string_view section,
+			std::string_view key,
+			std::string_view default_value,
+			char* buffer,
+			size_t buffer_size) const
 	{
 		return ::GetPrivateProfileStringA(
-		section.c_str(),
-		key.c_str(),
-		default_value.c_str(),
+		section.data(),
+		key.data(),
+		default_value.data(),
 		buffer,
 		static_cast<DWORD>(buffer_size),
 		path_.c_str());
@@ -82,9 +82,9 @@ namespace VCC::Util
 
 	// get string value
 	std::string settings::read
-		(const std::string& section,
-		 const std::string& key,
-		 const std::string& default_value) const
+		(std::string_view section,
+			std::string_view key,
+			std::string_view default_value) const
 	{
 		char buffer[MAX_PATH] = {};
 		read(section, key, default_value, buffer, sizeof(buffer));
@@ -93,13 +93,13 @@ namespace VCC::Util
 
 	// get int value
 	int settings::read
-		(const std::string& section,
-		 const std::string& key,
-		 int default_value) const
+		(std::string_view section,
+			std::string_view key,
+			int default_value) const
 	{
 		return ::GetPrivateProfileInt(
-				section.c_str(),
-				key.c_str(),
+				section.data(),
+				key.data(),
 				default_value,
 				path_.c_str());
 	}

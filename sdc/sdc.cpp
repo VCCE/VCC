@@ -1,4 +1,6 @@
 //#define USE_LOGGING
+//#define USE_STAMPEDLOG
+//#define USE_LOGFILE
 //======================================================================
 // SDC simulator.  EJ Jaquay 2025
 //
@@ -21,80 +23,38 @@
 //
 //======================================================================
 //
-//  SDC Floppy port
-//  ---------------
-//  The SDC interface shares ports with the FDC floppy emulator.
+//  MPI slot select ports
+//  ---------------------
 //
-//  $FF40 ; SDC latch / FDC control
-//  $FF42 ; flash data register
-//  $FF43 ; flash control register
-//  $FF48 ; command / status
-//  $FF49 ; param register 1 / FDC Track
-//  $FF4A ; param register 2 / FDC Sector
-//  $FF4B ; param register 3 / FDC Data
-//
-//  The FDC emulation uses following ports;
-//
-//  $FF40 ; Control register (write)
-//      Bit 7 halt flag 0 = disabled 1 = enabled
-//      Bit 6 drive select 3 or side select
-//      Bit 5 density flag 0 = single 1 = double
-//      Bit 4 write precompensation 0 = no precomp 1 = precomp
-//      Bit 3 drive motor enable 0 = motors off 1 = motors on
-//      Bit 2 drive select 2
-//      Bit 1 drive select 1
-//      Bit 0 drive select 0
-//
-//  SDC latch code is 0x43 which is unlikey to be used for FDC
-//  control because that would be multiple drives selected.
-//
-//  $FF48 ; Command register (write)
-//      high order nibble; low order nibble type; command
-//      0x0 ;   I ; Restore
-//      0x1 ;   I ; Seek
-//      0x2 ;   I ; Step
-//      0x4 ;   I ; Step in
-//      0x5 ;   I ; Step out
-//      0x8 ;  II ; Read sector
-//      0x9 ;  II ; Read sector mfm
-//      0xA ;  II ; write sector
-//      0xB ;  II ; write sector mfm
-//      0xC ; III ; read address
-//      0xD ; III ; force interrupt
-//      0xE ; III ; read track
-//      0xF ;  IV ; write track
-//      low order nibble
-//      type ; meanings
-//        I ; b3 head loaded, b2 track verify , b1-b0 step rate
-//       II ; b3 side compare enable, b2 delay, b1 side, b0 0
-//      III ; b2 delay others 0
-//       IV ; interrupt control b3 immediate, b2 index pulse, b1 notready, b0 ready
-//
-//  The becker port (drivewire) uses port $FF41 for status and port $FF42
-//  for data so these must be always allowed for becker.dll to work.
-//
-//  NOTE: Stock SDCDOS does not support the becker ports, it expects
-//  drivewire to be on the bitbanger ports. RGBDOS does, however, and will
-//  still work with sdc.dll installed.
-//
-//  MPI control is accomplished by writing $FF7F (65407) multi-pak slot
-//  selection. $FF7F bits 1-0 set the SCS slot while bits 5-4 set the
-//  CTS/CART slot. Other bits are set if the MPI selector switch is used
-//  but these do nothing. SCS selects disk I/O ($FF40-$FF5F) and CTS/CART
-//  selects ROM ($C000-$DFFF)
+//  The SDC interface uses the same floppy ports the FD502 does. When
+//  both SDC and FD502 are both installed in the MPI the slot select
+//  bits in 0x7F determine which dll sees the ports. Bits 1-0 set 
+//  the SCS slot while bits 5-4 set the CTS slot. SCS selects
+//  disk I/O (ports 0x40-0x5F) and CTS selects ROM ($C000-$DFFF)
 //
 //  To select a slot keeping CTS and SCS the same:
 //    POKE 65407,0   ($00) for slot 1
 //    POKE 65407,17  ($11) for slot 2
 //    POKE 65407,34  ($22) for slot 3
 //    POLE 65407,51  ($33) for slot 4
-//  Vcc will reset if CTS/CART is changed.
+//
+//  SCS can be changed by code but Vcc resets if CTS is changed
+//
+//  SDC ports
+//  ---------
+//   0x40 Drive control latch
+//   0x42 Flash Data register
+//   0x43 Flash Control register
+//   0x48 Command and Status
+//   0x49 I/O reg 1 or Floppy track  
+//   0x4A I/O reg 2 or Floppy sector
+//   0x4B I/O reg 3 or Floppy data
 //
 //  SDC commands
 //  ------------
 //  A commmand sent to the SDC consists of a single byte followed
-//  by 0 to three 3 parameter bytes.  For example Data registers 1-3
-//  are used to specify the LSN and Data registers 2-3 contain 16 bit
+//  by 0 to three 3 parameter bytes.  For example I/O registers 1-3
+//  are used to specify the LSN and I/O registers 2-3 contain 16 bit
 //  data for disk I/O. Some commands require a 256 byte block of data,
 //  typically a null-terminated ASCII command string. File path names
 //  must confirm to MS-DOS 8.3 naming.  Forward slashes '/' delimit
@@ -106,6 +66,18 @@
 //  disk. See the SDC User Guide for detailed command descriptions. It
 //  is likely that some commands mentioned there are not yet supported
 //  by this interface.
+//
+//  SDC normally runs in floppy emulation mode. The following protocol
+//  is used to execute a command:
+//
+//  1. Write 0x43 to 0x40 to place controller in Command Mode
+//  2. Wait for BUSY status to clear by poling 0x48
+//  3. Write command parameters to the I/O registers 0x49 0x4A 0x4B
+//  4. Write the command code to the command register 0x48
+//  5. Check error status and transfer block data as required
+//  6. Wait for BUSY status to clear
+//  7. Write 0 to 0x40 to return the controller to floppy emulation Mode.
+//  8. Examine the status and responses bytes in the I/O registers.
 //
 //  Flash data
 //  ----------
@@ -123,29 +95,6 @@
 //  SDC-DOS is typically in bank zero.
 //======================================================================
 
-#include <string>
-#include <algorithm>
-#include <filesystem>
-#include <stdio.h>
-#include <Shlwapi.h>
-#pragma warning(push)
-#pragma warning(disable:4091)
-#include <ShlObj.h>
-#pragma warning(pop)
-#include <Windows.h>
-
-#include <vcc/devices/cloud9.h>
-#include <vcc/util/logger.h>
-#include <vcc/util/DialogOps.h>
-#include <vcc/bus/cpak_cartridge_definitions.h>
-#include <vcc/util/limits.h>
-
-#include <vcc/util/fileutil.h>
-#include <vcc/util/textutil.h>
-#include <vcc/util/settings.h>
-#include <vcc/bus/cartridge_menu.h>
-#include <vcc/bus/cartridge_messages.h>
-
 #include "sdc.h"
 
 static ::VCC::Device::rtc::cloud9 cloud9_rtc;
@@ -155,44 +104,50 @@ namespace util = ::VCC::Util;
 // Globals
 //======================================================================
 
+// Handle for messages to main
+HWND gVccWindow = nullptr;
+
+int ClockEnable = 0;
+static char PakRom[0x4000] = {};
+
+std::string gSDRoot {}; // SD card root directory
+std::string gCurDir {}; // Current directory relative to root
+
+FileList gFileList {};
+struct FileRecord gDirPage[16] {};
+CocoDisk gCocoDisk[2] {};
+
+// Flash banks
+char FlashFile[8][MAX_PATH];
+
+std::string gRomPath {};
+
+VCC::Bus::cartridge_menu SdcMenu {};
+bool get_menu_item(menu_item_entry* item, size_t index);
+
+//======================================================================
+// Locals 
+//======================================================================
+
 static HINSTANCE gModuleInstance; // Dll handle
-static int idle_ctr = 0; // Idle Status counter
+static int gIdleCtr = 0; // Idle Status counter
 
 static slot_id_type gSlotId {};
 
-// Callback pointers
-static PakAssertInteruptHostCallback AssertIntCallback = nullptr;
-
-// Settings
-static char IniFile[MAX_PATH] = {};
-
-// Window handles
-static HWND gVccWindow = nullptr;
-static HWND hConfigureDlg = nullptr;
-static HWND hSDCardBox = nullptr;
-static HWND hStartBankBox = nullptr;
-
-static int ClockEnable = 0;
-static char SDC_Status[16] = {};
-static char PakRom[0x4000] = {};
-
-static std::string gSDRoot {}; // SD card root directory
-static std::string gCurDir {}; // Current directory relative to root
+// Assert NMI callback.
+static PakAssertInteruptHostCallback AssertInterruptCallback = nullptr;
 
 // SDC CoCo Interface
-static FileList gFileList {};
-static struct FileRecord gDirPage[16] {};
-static CocoDisk gCocoDisk[2] {};
 static Interface IFace {};
 
-// Flash banks
-static char FlashFile[8][MAX_PATH];
+static char gStatusLine[32] = {}; // Status line
+
 static unsigned char BankWriteNum = 0;
 static unsigned char BankData = 0;
 static unsigned char EnableBankWrite = 0;
 static unsigned char BankWriteState = 0;
 
-static unsigned char gStartupBank = 0;
+unsigned char gStartupBank = 0;
 static unsigned char gLoadedBank = 0xff;  // Currently loaded bank
 static unsigned char gRomDirty = 0;       // RomDirty flag
 
@@ -204,40 +159,11 @@ static bool streaming = false;
 static int stream_drive = 0;
 static unsigned int stream_block = 0;   // next block to send
 static unsigned int stream_blocks = 0;  // total blocks in file
-
-// Floppy I/O
-static char FlopDrive = 0;
-static char FlopData = 0;
-static char FlopTrack = 0;
-static char FlopSector = 0;
-static char FlopStatus = 0;
-static DWORD FlopWrCnt = 0;
-static DWORD FlopRdCnt = 0;
-static char FlopWrBuf[256];
-
-// On the real hardware the SDC status and response registers are the
-// same registers as the FDC status, track, sector and data registers.
-// The documented protocol leaves command mode (write 0 to $FF40) and
-// then reads the status and response bytes. Keep the last command's
-// status and responses readable in floppy mode until the next floppy
-// register write.
 static bool CmdRegsHeld = false;
-static unsigned char HeldRegs[4];   // $FF48 status, $FF49-$FF4B responses
-static char FlopRdBuf[256];
+static unsigned char HeldRegs[4];   // $FF48 status, $FF49-$FF4B responses (redundant?)
 
-static int EDBOXES[8] = {ID_TEXT0,ID_TEXT1,ID_TEXT2,ID_TEXT3,
-                         ID_TEXT4,ID_TEXT5,ID_TEXT6,ID_TEXT7};
-static int UPDBTNS[8] = {ID_UPDATE0,ID_UPDATE1,ID_UPDATE2,ID_UPDATE3,
-                         ID_UPDATE4,ID_UPDATE5,ID_UPDATE6,ID_UPDATE7};
-
-static std::string gRomPath {};
-
-static VCC::Bus::cartridge_menu SdcMenu {};
-bool get_menu_item(menu_item_entry* item, size_t index);
-
-// Access the settings object
-static VCC::Util::settings* gpSettings = nullptr;
-VCC::Util::settings& Setting() {return *gpSettings;}
+static unsigned int stream_lsn;     // REMOVE
+static unsigned int stream_cmdcode; // REMOVE
 
 // Bad SDC Card root directory flag
 static bool BadSDRoot {false};
@@ -246,13 +172,16 @@ static bool BadSDRoot {false};
 //  Functions
 //======================================================================
 
-LRESULT CALLBACK SDC_Configure(HWND, UINT, WPARAM, LPARAM);
-void LoadConfig();
-bool SaveConfig(HWND);
-void SelectCardBox();
+void AssertNMI();
+
+void SDCStreamNextBlock();
+void SDCStreamStop(unsigned char);
+bool SDCReceivingBlock();
+
+//LRESULT CALLBACK SDC_Configure(HWND, UINT, WPARAM, LPARAM);
+//void LoadConfig();
+//bool SaveConfig(HWND);
 void UpdateFlashItem(int);
-void InitCardBox();
-void InitFlashBoxes();
 void FitEditTextPath(HWND, int, const std::string&);
 void InitSDC();
 void LoadRom(unsigned char);
@@ -268,8 +197,6 @@ template <size_t N> void copy_to_fixed_char(char (&dest)[N], const std::string& 
 
 void SDCReadSector();
 void SDCStreamImage();
-void SDCStreamNextBlock();
-void SDCStreamStop(unsigned char);
 void SDCWriteSector();
 void SDCGetDriveInfo();
 void SDCUpdateSD();
@@ -284,40 +211,34 @@ void SDCGetDirectoryLeaf();
 void SDCMountDisk(int,const char *,int);
 void SDCMountNewDisk(int,const char *,int);
 bool SDCMountNext(int);
-unsigned char SDCRead(unsigned char port);
+unsigned char SDCPortRead(unsigned char port);
 void SDCOpenFound(int,int);
 void SDCOpenNew(int,const char *,int);
-void SDCWrite(unsigned char,unsigned char);
+void SDCPortWrite(unsigned char,unsigned char);
 void SDCControl();
 void SDCCommand();
 void SDCBlockReceive(unsigned char);
-bool SDCReceivingBlock();
 void SDCFlashControl(unsigned char);
-void SDCFloppyCommand(unsigned char);
-void SDCFloppyRestore();
-void SDCFloppySeek();
-void SDCFloppyReadDisk();
-void SDCFloppyWriteDisk();
-void SDCFloppyTrack(unsigned char);
-void SDCFloppySector(unsigned char);
-void SDCFloppyWriteData(unsigned char);
-unsigned int SDCFloppyLSN(unsigned int,unsigned int,unsigned int);
-unsigned char SDCFloppyStatus();
-unsigned char SDCFloppyReadData();
+
 unsigned char SDCPickReplyByte(unsigned char);
-unsigned char SDCWriteFlashBank(unsigned short);
+unsigned char FlashBank(unsigned short);
 void SDCLoadReply(const void *, int);
-bool SDCSeekSector(unsigned char,unsigned int);
+
 bool SDCReadDrive(unsigned char,unsigned int);
 bool SDCLoadNextDirPage();
 std::string SDCGetFullPath(const std::string&);
+
+// used by sdc_floppy (for now)
+bool SDCSeekSector(unsigned char,unsigned int);
+
+static uint32_t hsync_clock=0;   // Increment on hsync (Ping)
 
 //======================================================================
 // DLL interface
 //======================================================================
 extern "C"
 {
-    // PakInitialize gets called first, sets up dynamic menues and captures callbacks
+    // PakInitialize gets called first
     __declspec(dllexport) void PakInitialize(
         slot_id_type SlotId,
         const char* const configuration_path,
@@ -325,14 +246,9 @@ extern "C"
         const cpak_callbacks* const callbacks)
     {
         gVccWindow = hVccWnd;
-        DLOG_C("callbacks write=%p cart=%p read=%p int=%p\n",
-            callbacks->write_memory_byte,
-            callbacks->assert_cartridge_line,
-            callbacks->read_memory_byte,
-            callbacks->assert_interrupt);
         gSlotId = SlotId;
-        AssertIntCallback = callbacks->assert_interrupt;
-        gpSettings = new VCC::Util::settings(configuration_path);
+        AssertInterruptCallback = callbacks->assert_interrupt;
+        InitSettings(configuration_path);
     }
 
     __declspec(dllexport) const char* PakGetName()
@@ -356,7 +272,7 @@ extern "C"
         return string_buffer;
     }
 
-    // Clean up must also be done on DLL_UNLOAD incase VCC is closed!
+    // Dialog and disks must also be closed on DLL_UNLOAD.
     __declspec(dllexport) void PakTerminate()
     {
         CloseCartDialog(hConfigureDlg);
@@ -368,7 +284,7 @@ extern "C"
     // Write to port
     __declspec(dllexport) void PakWritePort(unsigned char Port,unsigned char Data)
     {
-        SDCWrite(Data,Port);
+        SDCPortWrite(Data,Port);
         return;
     }
 
@@ -378,7 +294,7 @@ extern "C"
         if (ClockEnable && ((Port==0x78) | (Port==0x79) | (Port==0x7C))) {
             return cloud9_rtc.read_port(Port);
         } else if ((Port > 0x3F) & (Port < 0x60)) {
-            return SDCRead(Port);
+            return SDCPortRead(Port);
         } else {
             return 0;
         }
@@ -387,14 +303,8 @@ extern "C"
     // Reset module
     __declspec(dllexport) void PakReset()
     {
-        DLOG_C("SDC reset\n");
-        // Only initialize SDC if the forground is enabled to avoid hangs
-        // This can be revisited if the VCC main handles module loads
-        // instead of the MPI.dll
-        HWND fg = GetForegroundWindow();
-        if (fg && IsWindowEnabled(fg)) {
-            InitSDC();
-         }
+        DLOG("SDC reset\n");
+        InitSDC();
     }
 
     //  Dll export run config dialog
@@ -410,7 +320,7 @@ extern "C"
             break;
         case 11:
             SDCMountNext (0);
-	        SendMessage(gVccWindow,WM_VCC_UPD_MENU,(WPARAM) 0,(LPARAM) 0);
+            SendMessage(gVccWindow,WM_VCC_UPD_MENU,(WPARAM) 0,(LPARAM) 0);
             break;
         }
         return;
@@ -419,13 +329,13 @@ extern "C"
     // Return SDC status.
     __declspec(dllexport) void PakGetStatus(char* text_buffer, size_t buffer_size)
     {
-        if (idle_ctr < 100) {
-            idle_ctr++;
+        if (gIdleCtr < 100) {
+            gIdleCtr++;
         } else {
-            idle_ctr = 0;
-            snprintf(SDC_Status,16,"SDC:%d idle",gLoadedBank);
+            gIdleCtr = 0;
+            snprintf(gStatusLine,sizeof(gStatusLine),"SDC:idle");
         }
-        strncpy(text_buffer,SDC_Status,buffer_size);
+        strncpy(text_buffer,gStatusLine,buffer_size);
     }
 
     // Return a byte from the current PAK ROM
@@ -433,7 +343,7 @@ extern "C"
     {
         adr &= 0x3FFF;
         if (EnableBankWrite) {
-            return SDCWriteFlashBank(adr);
+            return FlashBank(adr);
         } else {
             BankWriteState = 0;  // Any read resets write state
             return(PakRom[adr]);
@@ -441,11 +351,30 @@ extern "C"
     }
 
     // Return SDC menu
-	__declspec(dllexport) bool PakGetMenuItem(menu_item_entry* item, size_t index)
-	{
-		return get_menu_item(item, index);
-	}
+    __declspec(dllexport) bool PakGetMenuItem(menu_item_entry* item, size_t index)
+    {
+        return get_menu_item(item, index);
+    }
 
+    // timer
+    __declspec(dllexport) void PakProcessHorizontalSync()
+    {
+        hsync_clock++;
+        PingFloppy();
+        return;
+    }
+
+}
+
+void AssertNMI()
+{
+    if (AssertInterruptCallback)
+        AssertInterruptCallback(gSlotId, INT_NMI, IS_NMI);
+}
+
+void UpdStatusLine(unsigned char drive, char* act, unsigned int blk) {
+    gIdleCtr = 0;
+    snprintf(gStatusLine,sizeof(gStatusLine),"SDC:%d %s %u",drive,act,blk);
 }
 
 BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID rsvd)
@@ -459,295 +388,6 @@ BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID rsvd)
 }
 
 //=====================================================================
-// User interface
-//======================================================================
-
-//-------------------------------------------------------------
-// Return items for cartridge menu. Called for each item
-//-------------------------------------------------------------
-bool get_menu_item(menu_item_entry* item, size_t index)
-{
-    if (!item) return false;
-    if (index == 0) {
-        SdcMenu.clear();
-        SdcMenu.add("", 0, MIT_Seperator);
-        SdcMenu.add("SDC Drive 0",0,MIT_Head);
-
-        std::string tmp = gCocoDisk[0].name;
-        if (tmp.empty()) {
-            tmp = "empty";
-        } else if (gFileList.nextload_flag) {
-            tmp = tmp + " (load next)";
-        } else {
-            tmp = tmp + " (no next)";
-        }
-        SdcMenu.add(tmp, ControlId(11),MIT_Slave);
-
-        SdcMenu.add("SDC Config", ControlId(10), MIT_StandAlone);
-    }
-    return SdcMenu.copy_item(*item, index);
-}
-
-//------------------------------------------------------------
-// Configure the SDC
-//------------------------------------------------------------
-LRESULT CALLBACK
-SDC_Configure(HWND hDlg, UINT message, WPARAM wParam, LPARAM /*lParam*/)
-{
-    switch (message) {
-    case WM_CLOSE:
-        DestroyWindow(hDlg);
-        hConfigureDlg=nullptr;
-        return TRUE;
-        break;
-    case WM_INITDIALOG:
-        hConfigureDlg=hDlg;
-        CenterDialog(hDlg);
-        InitFlashBoxes();
-        InitCardBox();
-        SendDlgItemMessage(hDlg,IDC_CLOCK,BM_SETCHECK,ClockEnable,0);
-        hStartBankBox = GetDlgItem(hDlg,ID_STARTUP_BANK);
-        char tmp[4];
-        snprintf(tmp,4,"%d",(gStartupBank & 7));
-        SetWindowText(hStartBankBox,tmp);
-        break;
-    case WM_COMMAND:
-        switch (LOWORD(wParam)) {
-        case ID_SD_SELECT:
-            SelectCardBox();
-            break;
-        case ID_SD_BOX:
-            if (HIWORD(wParam) == EN_CHANGE) {
-                char tmp[MAX_PATH];
-                GetWindowText(hSDCardBox,tmp,MAX_PATH);
-                if (*tmp != '\0') {
-                    gCurDir = tmp;
-                    util::FixDirSlashes(gCurDir);
-                }
-            }
-            return TRUE;
-        case ID_UPDATE0:
-            UpdateFlashItem(0);
-            return TRUE;
-        case ID_UPDATE1:
-            UpdateFlashItem(1);
-            return TRUE;
-        case ID_UPDATE2:
-            UpdateFlashItem(2);
-            return TRUE;
-        case ID_UPDATE3:
-            UpdateFlashItem(3);
-            return TRUE;
-        case ID_UPDATE4:
-            UpdateFlashItem(4);
-            return TRUE;
-        case ID_UPDATE5:
-            UpdateFlashItem(5);
-            return TRUE;
-        case ID_UPDATE6:
-            UpdateFlashItem(6);
-            return TRUE;
-        case ID_UPDATE7:
-            UpdateFlashItem(7);
-            return TRUE;
-        case ID_STARTUP_BANK:
-            if (HIWORD(wParam) == EN_CHANGE) {
-                char tmp[4];
-                GetWindowText(hStartBankBox,tmp,4);
-                gStartupBank = atoi(tmp);// & 7;
-                if (gStartupBank > 7) {
-                    gStartupBank &= 7;
-                    char tmp[4];
-                    snprintf(tmp,4,"%d",gStartupBank);
-                    SetWindowText(hStartBankBox,tmp);
-                }
-            }
-            break;
-        case IDOK:
-            SaveConfig(hDlg);
-            DestroyWindow(hDlg);
-            hConfigureDlg=nullptr;
-            break;
-        }
-    }
-    return 0;
-}
-
-//------------------------------------------------------------
-// Get SDC settings from ini file
-//------------------------------------------------------------
-void LoadConfig()
-{
-
-    gRomPath = Setting().read("DefaultPaths", "RomPath", "");
-    gSDRoot  = Setting().read("SDC", "SDCardPath", "");
-    util::FixDirSlashes(gSDRoot);
-
-    DLOG_C("LoadConfig gRomPath %s\n",gRomPath.c_str());
-    DLOG_C("LoadConfig gSDRoot %s\n",gSDRoot.c_str());
-
-    // TODO: Validate root
-
-    for (int i=0;i<8;i++) {
-        std::string tmp = "FlashFile_" + std::to_string(i);
-        std::string fullname = Setting().read("SDC", tmp, "");
-        std::string name = VCC::Util::StripModPath(fullname);
-        VCC::Util::copy_to_char(name,FlashFile[i],MAX_PATH);
-    }
-
-    ClockEnable = Setting().read("SDC","ClockEnable",1);
-    gStartupBank = Setting().read("SDC","StartupBank",0);
-}
-
-//------------------------------------------------------------
-// Save config to ini file
-//------------------------------------------------------------
-bool SaveConfig(HWND hDlg)
-{
-    Setting().write("DefaultPaths","RomPath",gRomPath);
-
-    for (int i=0;i<8;i++) {
-        std::string tmp = "FlashFile_" + std::to_string(i);
-        Setting().write("SDC", tmp, FlashFile[i]);
-    }
-
-    if (SendDlgItemMessage(hDlg,IDC_CLOCK,BM_GETCHECK,0,0)) {
-        Setting().write("SDC","ClockEnable","1");
-    } else {
-        Setting().write("SDC","ClockEnable","0");
-    }
-
-    gStartupBank &= 7;
-    Setting().write("SDC","StartupBank",std::to_string(gStartupBank));
-
-    // SDroot
-    char path[MAX_PATH];
-    GetDlgItemText(hConfigureDlg, ID_SD_BOX, path, sizeof(path));
-    std::string tmp = path;
-
-    util::FixDirSlashes(tmp);
-    if (!util::IsDirectory(tmp))
-        MessageBox (gVccWindow,"Bad SD Card Path","Warning",0);
-
-    else if (tmp != gSDRoot) {
-        gSDRoot = tmp;
-        Setting().write("SDC","SDCardPath",gSDRoot);
-        UnloadDisk(0);
-        UnloadDisk(1);
-        SendHardReset(gVccWindow);
-    }
-    return true;
-}
-
-//------------------------------------------------------------
-// Make filename string fit edit box
-//------------------------------------------------------------
-void FitEditTextPath(HWND hDlg, int ID, const std::string& path)
-{
-    HDC c;
-    HWND h;
-    RECT r;
-
-    if ((c = GetDC(hDlg)) == NULL) return;
-    if ((h = GetDlgItem(hDlg, ID)) == NULL) return;
-
-    GetClientRect(h, &r);
-    std::string p = path;
-    p.resize(MAX_PATH);
-    PathCompactPathA(c, p.data(), r.right);
-    util::FixDirSlashes(p);
-    SetWindowTextA(h, p.c_str());
-    ReleaseDC(hDlg, c);
-}
-
-//------------------------------------------------------------
-// Init flash box
-//------------------------------------------------------------
-void InitFlashBoxes()
-{
-    for (int idx=0; idx<8; idx++) {
-        FitEditTextPath(hConfigureDlg,EDBOXES[idx],FlashFile[idx]);
-        HWND h = GetDlgItem(hConfigureDlg,UPDBTNS[idx]);
-        if (*FlashFile[idx] == '\0') {
-            SetWindowText(h,">");
-        } else {
-            SetWindowText(h,"X");
-        }
-    }
-}
-
-//------------------------------------------------------------
-// Init SD card box
-//------------------------------------------------------------
-
-void InitCardBox()
-{
-    hSDCardBox = GetDlgItem(hConfigureDlg,ID_SD_BOX);
-    SendMessage(hSDCardBox, WM_SETTEXT, 0, (LPARAM) gSDRoot.c_str());
-}
-
-//------------------------------------------------------------
-// Modify and or Update flash box item
-//------------------------------------------------------------
-
-void UpdateFlashItem(int index)
-{
-    if ((index < 0) | (index > 7)) return;
-
-    if (*FlashFile[index] != '\0') {
-        *FlashFile[index] = '\0';
-    } else {
-        char title[64];
-        snprintf(title,64,"Load Flash Bank %d",index);
-        FileDialog dlg;
-        dlg.setDefExt("rom");
-        dlg.setFilter("Rom File\0*.rom\0All Files\0*.*\0\0");
-        dlg.setTitle(title);
-        dlg.setInitialDir(gRomPath.c_str());
-        if (dlg.show(0,hConfigureDlg)) {
-            std::string fullname = dlg.getpath();
-            std::string name = VCC::Util::StripModPath(fullname);
-            VCC::Util::copy_to_char(name,FlashFile[index],MAX_PATH);
-            gRomPath = util::GetDirectoryPart(fullname);
-        }
-    }
-    InitFlashBoxes();
-
-    // Save path to ini file
-    char txt[32];
-    sprintf(txt,"FlashFile_%d",index);
-    Setting().write("SDC",txt,FlashFile[index]);
-}
-
-//------------------------------------------------------------
-// Dialog to select SD card path
-//------------------------------------------------------------
-void SelectCardBox()
-{
-    FileDialog dlg;
-    bool result;
-	dlg.setInitialDir(util::GetDirectoryPart(gSDRoot));
-
-#ifdef _LEGACY_VCC
-    dlg.setTitle("Set SD card directory by selecting a file");
-    result = dlg.show(0,hConfigureDlg);
-    if (result) {
-        std::string file = dlg.getpath();
-        std::string dir = util::GetDirectoryPart(file);
-        SendMessage(hSDCardBox, WM_SETTEXT, 0, (LPARAM)dir.c_str());
-    }
-#else
-    dlg.setTitle("Select SD card directory");
-    result = dlg.show_folder(hConfigureDlg);
-    if (result) {
-        std::string dir = dlg.getpath();
-        SendMessage(hSDCardBox, WM_SETTEXT, 0, (LPARAM)dir.c_str());
-    }
-#endif
-
-}
-
-//=====================================================================
 // SDC startup
 //======================================================================
 
@@ -758,8 +398,8 @@ void InitSDC()
 {
 
 #ifdef USE_LOGGING
-    DLOG_C("\nInitSDC\n");
-    MoveWindow(GetConsoleWindow(),0,0,400,800,TRUE);
+    DLOG("\nInitSDC\n");
+    MoveWindow(GetConsoleWindow(),0,0,480,800,TRUE);
 #endif
 
     // Make sure drives are unloaded
@@ -796,14 +436,14 @@ void ParseStartup()
     fs::path sd = fs::path(gSDRoot);
 
     if (!fs::is_directory(sd)) {
-        DLOG_C("ParseStartup SDCard path invalid\n");
+        DLOG("ParseStartup SDCard path invalid\n");
         return;
     }
 
     fs::path cfg = sd / "startup.cfg";
     FILE* su = std::fopen(cfg.string().c_str(), "r");
     if (su == nullptr) {
-        DLOG_C("ParseStartup file not found, %s\n", cfg.string().c_str());
+        DLOG("ParseStartup file not found, %s\n", cfg.string().c_str());
         return;
     }
 
@@ -844,7 +484,7 @@ void LoadRom(unsigned char bank)
     char *p_rom;
     char *RomFile;
 
-    DLOG_C("LoadRom load flash bank %d\n",bank);
+    DLOG("LoadRom load flash bank %d\n",bank);
 
     // Sanity check before trying to save empty rom or to empty file
     if (gRomDirty)
@@ -888,9 +528,9 @@ void LoadRom(unsigned char bank)
 
     // If bank is empty and is the StartupBank load SDC-DOS
     if (*FlashFile[bank] == '\0') {
-        DLOG_C("LoadRom bank %d is empty\n",bank);
+        DLOG("LoadRom bank %d is empty\n",bank);
         if (bank == gStartupBank) {
-            DLOG_C("LoadRom loading default SDC-DOS\n");
+            DLOG("LoadRom loading default SDC-DOS\n");
             strncpy(RomFile,"SDC-DOS.ROM",MAX_PATH);
         } else {
             return;
@@ -924,135 +564,222 @@ void LoadRom(unsigned char bank)
 // SDC Interface
 //=====================================================================
 
+//=====================================================================
+// SDC plugin port I/O.
+//
+// Floppy simulates floppy I/O. 
+// Command does host filesystem I/O
+//
+// $FF40 floppy: Drive Control  sdcmode: Latch
+// $FF42 either: Flash Data Register
+// $FF43 either: Flash Control Register
+// $FF48 either: Command/Status
+// $FF49 floppy: Track Register  command: I/O Register 1
+// $FF4A floppy: Sector Register command: I/O Register 2
+// $FF4B floppy: Data Register   command: I/O Register 3
+//=====================================================================
+
+void CommandPortWrite(unsigned char data, unsigned char port);
+unsigned char CommandPortRead(unsigned char port);
+
 //----------------------------------------------------------------------
-// Write port.  If a command needs a data block to complete it
-// will put a count (256 or 512) in IFace.bufcnt.
+// Stream image data ($9x)
+//
+// Per the CoCo SDC user guide the stream is a continuous read of the
+// mounted file's data in 512 byte blocks (the SD card native block
+// size). The 24 bit block number in the param registers selects the
+// first block. Block N is at file offset N*512; the disk image header,
+// sector size and single/double sided geometry do not apply.
+//
+//  cmdcode:
+//    b0 drive number
+//    b2 set for 8 bit transfers in $FF4B, clear for 16 bit $FF4A/$FF4B
+//
+// The CoCo polls for READY before the first byte of each block. The
+// stream ends (BUSY clears) after the last block is transferred, or
+// when aborted by the $D0 command.
 //----------------------------------------------------------------------
-void SDCWrite(unsigned char data,unsigned char port)
+void SDCStreamImage()
 {
-    if (port < 0x40 || port > 0x4F) return;
+    stream_drive = IFace.cmdcode & 1;
+    IFace.reply_mode = ((IFace.cmdcode & 4) == 0) ? 0 : 1; // words : bytes
+    stream_block = (IFace.param1 << 16) + (IFace.param2 << 8) + IFace.param3;
+    stream_blocks = 0;
+
+    HANDLE hFile = gCocoDisk[stream_drive].hFile;
+    if (hFile == nullptr || hFile == INVALID_HANDLE_VALUE) {
+        DLOG("SDCStreamImage drive %d not mounted\n",stream_drive);
+        SDCStreamStop(STA_FAIL);
+        return;
+    }
+
+    // Size the stream from the actual file length
+    LARGE_INTEGER fsize{};
+    if (!GetFileSizeEx(hFile,&fsize)) {
+        DLOG("SDCStreamImage size error %s\n",util::LastErrorTxt());
+        SDCStreamStop(STA_FAIL);
+        return;
+    }
+    stream_blocks = (unsigned int)
+        ((fsize.QuadPart + STREAM_BLOCK_SIZE - 1) / STREAM_BLOCK_SIZE);
+
+    DLOG_C("SDCStreamImage drive %d block %u of %u mode %d\n",
+            stream_drive,stream_block,stream_blocks,IFace.reply_mode);
+
+    streaming = true;
+    SDCStreamNextBlock();
+}
+
+//----------------------------------------------------------------------
+// Load the next stream block into the reply buffer, or end the stream
+// if all blocks have been sent.
+//----------------------------------------------------------------------
+void SDCStreamNextBlock()
+{
+    if (!streaming) return;
+
+    UpdStatusLine(stream_drive, "Str blk", stream_block);
+
+    if (stream_block >= stream_blocks) {
+        DLOG_C("SDCStreamImage done\n");
+        SDCStreamStop(STA_NORMAL);
+        return;
+    }
+
+    HANDLE hFile = gCocoDisk[stream_drive].hFile;
+    LARGE_INTEGER pos{};
+    pos.QuadPart = (LONGLONG) stream_block * STREAM_BLOCK_SIZE;
+    if (!SetFilePointerEx(hFile,pos,nullptr,FILE_BEGIN)) {
+        DLOG_C("SDCStreamImage seek error %s\n",util::LastErrorTxt());
+        SDCStreamStop(STA_FAIL);
+        return;
+    }
+
+    // A short final block is padded with zeros
+    char buf[STREAM_BLOCK_SIZE] = {};
+    DWORD cnt = 0;
+    if (!ReadFile(hFile,buf,STREAM_BLOCK_SIZE,&cnt,nullptr)) {
+        DLOG_C("SDCStreamImage read error %s\n",util::LastErrorTxt());
+        SDCStreamStop(STA_FAIL);
+        return;
+    }
+
+//    UpdStatusLine(stream_drive, "Str blk", stream_block);
+
+    SDCLoadReply(buf,STREAM_BLOCK_SIZE);
+    IFace.status = STA_BUSY | STA_READY;
+    stream_block++;
+}
+
+//----------------------------------------------------------------------
+// End a stream and set the final controller status
+//----------------------------------------------------------------------
+void SDCStreamStop(unsigned char status)
+{
+    streaming = false;
+    IFace.bufcnt = 0;
+    IFace.half_sent = 0;
+    IFace.status = status;
+}
+
+//----------------------------------------------------------------------
+// Test if a send-block command ($Ax write sector, $Ex SD update)
+// is taking data. While a reply or stream is being read, writes 
+// must not eat the reply buffer (some stream players write $FF4A
+// by mistake; real hardware ignores it).
+//----------------------------------------------------------------------
+bool SDCReceivingBlock()
+{
+    if (IFace.bufcnt < 1 || streaming) return false;
+    unsigned char cmd = IFace.cmdcode & 0xF0;
+    return (cmd == 0xA0 || cmd == 0xE0);
+}
+
+//=====================================================================
+//  SDC Port Write 
+//=====================================================================
+void SDCPortWrite(unsigned char data,unsigned char port)
+{
+    // filter unused ports
+    if (port < 0x40 || port > 0x4B) return;
 
     // Flash registers are separate from the FDC/command interface and
     // work in both floppy and command mode. Software (e.g. NTM movie
     // players) also uses $FF42 as a byte of scratch RAM while streaming.
-    if (port == 0x42) {
+    if (port == 0x42) {  // Flash data
         BankData = data;
         return;
     }
-    if (port == 0x43) {
+    if (port == 0x43) {  // Flash control
         SDCFlashControl(data);
         return;
     }
 
-    if (IFace.sdclatch) {
-        switch (port) {
-        // Control Latch. Writing $43 enables command mode; writing it
-        // again while already in command mode must leave the controller
-        // in command mode (programs commonly re-send $43 before each
-        // command). Any other value returns to floppy emulation mode.
-        case 0x40:
-            if ((data & 0x43) == 0x43) break;
-            // Leaving command mode ends any stream in progress
-            if (streaming) SDCStreamStop(STA_NORMAL);
+    // Unlikely drive selects are used to control command latch
+    if (port == 0x40) {
+
+        bool latch   = ((data & 0x43) == 0x43); // all drives selected
+        bool unlatch = ((data & 0x43) == 0x00); // no drives selected
+
+        unsigned char select = data & 0x43;
+        // Latched
+        if (IFace.cmdlatch) {
+            // Ignore latch requests
+            if (latch) {
+                LOG_STAMPED(hsync_clock,"SDC already latched");
+                return;
+            }
+            // Any other select unlatches
+            LOG_STAMPED(hsync_clock,"SDC UnLatch");
+
+            // Preserve status and reply regs for read
             HeldRegs[0] = IFace.status;
             HeldRegs[1] = IFace.reply1;
             HeldRegs[2] = IFace.reply2;
             HeldRegs[3] = IFace.reply3;
             CmdRegsHeld = true;
+            // Stop any streaming in progress
+            if (streaming) SDCStreamStop(STA_NORMAL);
+
+            //IFace.Reset(); // Preserves status,reply1,reply2,reply3
             IFace = {};
-            break;
-        // Command registor
-        case 0x48:
-            IFace.cmdcode = data;
-            SDCCommand();
-            break;
-        // Command param #1
-        case 0x49:
-            IFace.param1 = data;
-            break;
-        // Command param #2 or block data receive. Only a send-block
-        // command ($Ax write sector, $Ex SD update) takes data here.
-        // While a reply or stream is being read, writes must not eat
-        // the reply buffer (some stream players write $FF4A by mistake;
-        // real hardware ignores it).
-        case 0x4A:
-            if (SDCReceivingBlock())
-                SDCBlockReceive(data);
-            else
-                IFace.param2 = data;
-            break;
-        // Command param #3 or block data receive
-        case 0x4B:
-            if (SDCReceivingBlock())
-                SDCBlockReceive(data);
-            else
-                IFace.param3 = data;
-            break;
-        // Unhandled
-        default:
-            DLOG_C("SDCWrite L %02x %02x\n",port,data);
-            break;
+
+            return;
+        } // End if IFace.cmdlatch
+
+        // Not latched so ignore further unlatch requests
+        if (unlatch) {
+            LOG_STAMPED(hsync_clock,"SDC already unlatched");
+            return;
         }
-    } else {
-        // Any FDC register write replaces the held command registers
-        if (port >= 0x48 && port <= 0x4B) CmdRegsHeld = false;
-        switch (port) {
-        case 0x40:
-            // Command latch and floppy drive select
-            // Mask out halt, density, precomp, and motor
-            switch (data & 0x43) { // 0b01000111
-            case 0:
-                IFace.sdclatch = false;
-                break;
-            case 0x43:
-                IFace.sdclatch = true;
-                break;
-            case 0b00000001:
-                FlopDrive = 0;
-                break;
-            case 0b00000010:
-                FlopDrive = 1;
-                break;
-            case 0b00000100:
-                DLOG_C("SDC floppy 2 not supported\n");
-                break;
-            case 0b01000000:
-                DLOG_C("SDC floppy 3 not supported\n");
-                break;
-            default:
-                DLOG_C("SDC invalid select %d\n",data);
-                break;
-            }
-            break;
-        // floppy command
-        case 0x48:
-            SDCFloppyCommand(data);
-            break;
-        // floppy set track
-        case 0x49:
-            SDCFloppyTrack(data);
-            break;
-        // floppy set sector
-        case 0x4A:
-            SDCFloppySector(data);
-            break;
-        // floppy write data
-        case 0x4B:
-            SDCFloppyWriteData(data);
-            break;
-        // Unhandled
-        default:
-            DLOG_C("SDCWrite U %02x %02x\n",port,data);
-            break;
+
+        // Latch request
+        if (latch) {
+            LOG_STAMPED(hsync_clock,"SDC Latch");
+            IFace.cmdlatch = true;
+            return;
         }
     }
+
+    // Dispatch to appropriate controller
+    if (IFace.cmdlatch) {
+        CommandPortWrite(data,port);
+    } else {
+        // Any FDC register write ($FF48-$FF4B) replaces the command
+        // status and responses held from the last command
+        if (port >= 0x48 && port <= 0x4B) CmdRegsHeld = false;
+//CmdRegsHeld = false; //seems to work as well
+        FloppyPortWrite(data, port);
+    }
+
     return;
 }
 
-//----------------------------------------------------------------------
-// Read port. If there are bytes in the reply buffer return them.
-//----------------------------------------------------------------------
-unsigned char SDCRead(unsigned char port)
+//=====================================================================
+//  SDC Port Read
+//=====================================================================
+
+unsigned char SDCPortRead(unsigned char port)
 {
     unsigned char rpy = 0;
 
@@ -1062,77 +789,113 @@ unsigned char SDCRead(unsigned char port)
     if (port == 0x42) return BankData;
     if (port == 0x43) return gLoadedBank | (BankData & 0xF8);
 
-    if (IFace.sdclatch) {
-        switch (port) {
-        case 0x48:
-            if (IFace.bufcnt > 0) {
-                rpy = (IFace.reply_status != 0) ? IFace.reply_status:STA_BUSY|STA_READY;
-            } else {
-                rpy = IFace.status;
-            }
-            break;
-        // Reply data 1
-        case 0x49:
-            rpy = IFace.reply1;
-            break;
-        // Reply data 2 or block reply
-        case 0x4A:
-            if (IFace.bufcnt > 0) {
-                rpy = SDCPickReplyByte(port);
-            } else {
-                rpy = IFace.reply2;
-            }
-            break;
-        // Reply data 3 or block reply
-        case 0x4B:
-            if (IFace.bufcnt > 0) {
-                rpy = SDCPickReplyByte(port);
-            } else {
-                rpy = IFace.reply3;
-            }
-            break;
-        default:
-            DLOG_C("SDCRead L %02x\n",port);
-            rpy = 0;
-            break;
-        }
-    // Status and responses of the last command, read after leaving
-    // command mode (see CmdRegsHeld)
+    if (IFace.cmdlatch) {
+        rpy = CommandPortRead(port);
+
     } else if (CmdRegsHeld && port >= 0x48 && port <= 0x4B) {
+//        rpy = CommandPortRead(port); //if status,reply1,reply2,reply3 preserved
         rpy = HeldRegs[port - 0x48];
-    // If not SDC latched do floppy controller simulation
+
     } else {
-        switch (port) {
-        case 0x40:
-            //Nitros9 driver reads this
-            DLOG_C("SDCRead floppy port 40?\n");
-            rpy = 0;
-            break;
-        // Floppy read status
+        rpy = FloppyPortRead(port);
+    }
+
+    return rpy;
+
+}
+
+//============================== Commnd Mode =================================
+
+// -----------------------------------------------------
+// Command mode port write 
+// If a command needs a data block to complete it
+// will put a count (256 or 512) in IFace.bufcnt.
+// -----------------------------------------------------
+
+void CommandPortWrite(unsigned char data, unsigned char port)
+{ 
+    switch (port) {
+        // Command registor
         case 0x48:
-            rpy = SDCFloppyStatus();
+            IFace.cmdcode = data;
+            SDCCommand();
             break;
-        // Current Track
+
+        // Command param #1
         case 0x49:
-            //Nitros9 driver reads this every sector
-            //DLOG_C("SDCRead floppy track?\n");
-            rpy = 0;
+            IFace.param1 = data;
+//LOG_STAMPED(hsync_clock,"SDC set p1 %d",data);
             break;
-        // Current Sector
+
+        // Only send-block commands ($Ax write sector, $Ex SD update)
+        // take block data from registors param #2 & #3
+
+        // Command param #2 or block data receive
         case 0x4A:
-            //Nitros9 driver reads this every sector
-            //DLOG_C("SDCRead floppy sector?\n");
-            rpy = 0;
-            break;
-        // Floppy read data
-        case 0x4B:
-            rpy = SDCFloppyReadData();
-            break;
-        default:
-            DLOG_C("SDCRead U %02x\n",port);
-            rpy = 0;
+        {
+            if (SDCReceivingBlock())
+                SDCBlockReceive(data);
+            else
+                IFace.param2 = data;
+//LOG_STAMPED(hsync_clock,"SDC set p2 %d",data);
             break;
         }
+        // Command param #3 or block data receive
+        case 0x4B:
+            if (SDCReceivingBlock())
+                SDCBlockReceive(data);
+            else
+                IFace.param3 = data;
+//LOG_STAMPED(hsync_clock,"SDC set p3 %d",data);
+            break;
+
+        // Unhandled
+        default:
+            DLOG("SDC unknown port write %02x %02x\n",port,data);
+            break;
+    }
+}
+
+//----------------------------------------------------------------------
+// Command mode read port. If there are bytes in the reply buffer return them.
+//----------------------------------------------------------------------
+unsigned char CommandPortRead(unsigned char port)
+{
+    unsigned char rpy = 0;
+
+    switch (port) {
+    case 0x48:
+        if (IFace.bufcnt > 0) {
+            rpy = (IFace.reply_status != 0) ? IFace.reply_status:STA_BUSY|STA_READY;
+        } else {
+            rpy = IFace.status;
+        }
+        break;
+    // Reply data 1
+    case 0x49:
+        rpy = IFace.reply1;
+        break;
+    // Reply data 2 or block reply
+    case 0x4A:
+        if (IFace.bufcnt > 0) {
+            rpy = SDCPickReplyByte(port);
+        } else {
+            rpy = IFace.reply2;
+        }
+        break;
+    // Reply data 3 or block reply
+    case 0x4B:
+        if (IFace.bufcnt > 0) {
+            rpy = SDCPickReplyByte(port);
+        } else {
+            rpy = IFace.reply3;
+        }
+        break;
+
+    default:
+        DLOG("CommandPortRead Undefined %02x\n",port);
+        rpy = 0;
+        break;
     }
     return rpy;
 }
@@ -1147,8 +910,11 @@ void SDCCommand()
 
     // Any new command other than abort ($D0) ends a stream in progress.
     // A new stream command ($9x) always restarts at its own block number.
-    if (streaming && (IFace.cmdcode & 0xF0) != 0xD0)
+    if (streaming && (IFace.cmdcode & 0xF0) != 0xD0) {
         SDCStreamStop(STA_NORMAL);
+    }
+
+    LOG_STAMPED(hsync_clock,"SDC command %X",IFace.cmdcode & 0xF0);
 
     switch (IFace.cmdcode & 0xF0) {
     // Read sector
@@ -1157,10 +923,12 @@ void SDCCommand()
         break;
     // Stream 512 byte sectors
     case 0x90:
+        LOG_STAMPED(hsync_clock,"SDC stream image");
         SDCStreamImage();
         break;
     // Get drive info
     case 0xC0:
+        LOG_STAMPED(hsync_clock,"SDC get drive info '%c'",IFace.param1);
         SDCGetDriveInfo();
         break;
      // Control SDC
@@ -1177,90 +945,6 @@ void SDCCommand()
         break;
     }
     return;
-}
-
-//----------------------------------------------------------------------
-// Floppy I/O
-//----------------------------------------------------------------------
-
-void SDCFloppyCommand(unsigned char data)
-{
-    unsigned char cmd = data >> 4;
-    switch (cmd) {
-    case 0:    //RESTORE
-        SDCFloppyRestore();
-        break;
-    case 1:    //SEEK
-        SDCFloppySeek();
-        break;
-    //case 2:  //STEP
-    //case 3:  //STEPUPD
-    //case 4:  //STEPIN
-    //case 5:  //STEPINUPD
-    //case 6:  //STEFOUT
-    //case 7:  //STEPOUTUPD
-    case 8:    //READSECTOR
-    case 9:    //READSECTORM
-        SDCFloppyReadDisk();
-        break;
-    case 10:   //WRITESECTOR
-    case 11:   //WRITESECTORM
-        SDCFloppyWriteDisk();
-        break;
-    case 12: //READADDRESS
-        //Nitros9 driver does this
-        DLOG_C("SDCFloppyCommand read address?\n");
-        break;
-    case 13:   //FORCEINTERUPT
-        //Nitros9 driver does this
-        //SDC-ROM does this after bank switch
-        DLOG_C("SDCFloppyCommand force interrupt?\n");
-        break;
-    //case 14: //READTRACK
-    //case 15: //WRITETRACK
-    default:
-        DLOG_C("SDCFloppyCommand %d not implemented\n",cmd);
-        break;
-    }
-}
-
-//----------------------------------------------------------------------
-// Get drive information
-//----------------------------------------------------------------------
-void SDCGetDriveInfo()
-{
-    int drive = IFace.cmdcode & 1;
-    switch (IFace.param1) {
-    case 0x49:
-        // 'I' - return drive information in block
-        SDCGetMountedImageRec();
-        break;
-    case 0x43:
-        // 'C' Return current directory leaf in block
-        SDCGetDirectoryLeaf();
-        break;
-    case 0x51:
-        // 'Q' Return the size of disk image in p1,p2,p3
-        SDCGetSectorCount();
-        break;
-    case 0x3E:
-        // '>' Get directory page
-        SDCLoadNextDirPage();
-        IFace.reply_mode=0;
-        SDCLoadReply(gDirPage,256);
-        break;
-    case 0x2B:
-        // '+' Mount next next disk in set.
-        SDCMountNext(drive);
-        break;
-    case 0x56:
-        // 'V' Get BCD firmware version number in p2, p3.
-        // Report 1.20: STREAM (117) and MOUNT NEXT (120) are emulated;
-        // MOUNT DISK # (124) is not. Games such as Gridfall need 117+.
-        IFace.reply2 = 0x01;
-        IFace.reply3 = 0x20;
-        break;
-    }
 }
 
 //----------------------------------------------------------------------
@@ -1297,8 +981,53 @@ void SDCUpdateSD()
         SDCKillFile(&IFace.blkbuf[2]);
         break;
     default:
-        DLOG_C("SDCUpdateSD %02x not Supported\n",IFace.blkbuf[0]);
+        DLOG("SDCUpdateSD %02x not Supported\n",IFace.blkbuf[0]);
         IFace.status = STA_FAIL;
+        break;
+    }
+}
+
+//================================ HOST FILE MANAGEMENT ================================
+
+//----------------------------------------------------------------------
+// Get drive information
+//----------------------------------------------------------------------
+
+void SDCGetDriveInfo()
+{
+    int drive = IFace.cmdcode & 1;
+    switch (IFace.param1) {
+    case 0x49:
+        // 'I' - return drive information in block
+        SDCGetMountedImageRec();
+        break;
+    case 0x43:
+        // 'C' Return current directory leaf in block
+        SDCGetDirectoryLeaf();
+        break;
+    case 0x51:
+        // 'Q' Return the size of disk image in p1,p2,p3
+        SDCGetSectorCount();
+        break;
+    case 0x3E:
+        // '>' Get directory page
+        SDCLoadNextDirPage();
+        IFace.reply_mode=0;
+        SDCLoadReply(gDirPage,256);
+        break;
+    case 0x2B:
+        // '+' Mount next next disk in set.
+        SDCMountNext(drive);
+        break;
+    case 0x56:
+        // 'V' Get BCD firmware version number in p2, p3.
+        // BCD firmware version
+        // 1.17: adds STREAM
+        // 1.20: adds MOUNT NEXT
+        // 1.24: adds MOUNT DISK # (not supported)
+        DLOG("GetDriveInfo version 1.20\n");
+        IFace.reply2 = 0x01;
+        IFace.reply3 = 0x20;
         break;
     }
 }
@@ -1308,13 +1037,13 @@ void SDCUpdateSD()
 //-------------------------------------------------------------------
 bool SDCLoadNextDirPage()
 {
-    DLOG_C("SDCLoadNextDirPage cur:%d siz:%d\n",
+    DLOG("SDCLoadNextDirPage cur:%d siz:%d\n",
             gFileList.cursor,gFileList.files.size());
 
     std::memset(gDirPage, 0, sizeof gDirPage);
 
     if (gFileList.cursor >= gFileList.files.size()) {
-        DLOG_C("SDCLoadNextDirPage no files left\n");
+        DLOG("SDCLoadNextDirPage no files left\n");
         return false;
     }
 
@@ -1328,142 +1057,6 @@ bool SDCLoadNextDirPage()
     gFileList.nextload_flag = false;
 
     return true;
-}
-
-//----------------------------------------------------------------------
-// floppy restore
-//----------------------------------------------------------------------
-void SDCFloppyRestore()
-{
-    DLOG_C("FloppyRestore\n");
-    FlopTrack = 0;
-    FlopSector = 0;
-    FlopStatus = FLP_NORMAL;
-    FlopWrCnt = 0;
-    FlopRdCnt = 0;
-    AssertIntCallback(gSlotId, INT_NMI, IS_NMI);
-}
-
-//----------------------------------------------------------------------
-// floppy seek.  No attempt is made to simulate seek times here.
-//----------------------------------------------------------------------
-void SDCFloppySeek()
-{
-    DLOG_C("FloppySeek %d %d\n",FlopTrack,FlopData);
-    FlopTrack = FlopData;
-}
-
-//----------------------------------------------------------------------
-// convert side (drive), track, sector, to LSN.  The floppy controller
-// uses CHS addressing while hard drives, and the SDC, use LBA addressing.
-// FIXME:
-//  Nine sector tracks, (512 byte sectors)
-//  disk type: gCocoDisk[drive].type
-//----------------------------------------------------------------------
-unsigned int SDCFloppyLSN(
-        unsigned int drive,   // 0 or 1
-        unsigned int track,   // 0 to num tracks
-        unsigned int sector   // 1 to 18
-    )
-{
-    return track * 18 + sector - 1;
-}
-
-//----------------------------------------------------------------------
-// floppy read sector
-//----------------------------------------------------------------------
-void SDCFloppyReadDisk()
-{
-    auto lsn = SDCFloppyLSN(FlopDrive,FlopTrack,FlopSector);
-    //DLOG_C("FloppyReadDisk %d %d\n",FlopDrive,lsn);
-
-    snprintf(SDC_Status,16,"SDC:%d Rd %d,%d",gLoadedBank,FlopDrive,lsn);
-    if (SDCSeekSector(FlopDrive,lsn)) {
-        if (ReadFile(gCocoDisk[FlopDrive].hFile,FlopRdBuf,256,&FlopRdCnt,nullptr)) {
-            DLOG_C("FloppyReadDisk %d %d\n",FlopDrive,lsn);
-            FlopStatus = FLP_DATAREQ;
-        } else {
-            DLOG_C("FloppyReadDisk read error %d %d\n",FlopDrive,lsn);
-            FlopStatus = FLP_READERR;
-        }
-    } else {
-        DLOG_C("FloppyReadDisk seek error %d %d\n",FlopDrive,lsn);
-        FlopStatus = FLP_SEEKERR;
-    }
-}
-
-//----------------------------------------------------------------------
-// floppy write sector
-//----------------------------------------------------------------------
-void SDCFloppyWriteDisk()
-{
-    // write not implemented
-    int lsn = FlopTrack * 18 + FlopSector - 1;
-    DLOG_C("FloppyWriteDisk %d %d not implmented\n",FlopDrive,lsn);
-    FlopStatus = FLP_READONLY;
-}
-
-//----------------------------------------------------------------------
-// floppy set track
-//----------------------------------------------------------------------
-void SDCFloppyTrack(unsigned char data)
-{
-    FlopTrack = data;
-}
-
-//----------------------------------------------------------------------
-// floppy set sector
-//----------------------------------------------------------------------
-void SDCFloppySector(unsigned char data)
-{
-    FlopSector = data;  // Sector num in track (1-18)
-    //int lsn = FlopTrack * 18 + FlopSector - 1;
-    //DLOG_C("FloppySector %d lsn %d\n",FlopSector,lsn);
-    FlopStatus = FLP_NORMAL;
-}
-
-//----------------------------------------------------------------------
-// floppy write data
-//----------------------------------------------------------------------
-void SDCFloppyWriteData(unsigned char data)
-{
-    //DLOG_C("FloppyWriteData %d\n",data);
-    if (FlopWrCnt<256)  {
-        FlopWrCnt++;
-        FlopWrBuf[FlopWrCnt] = data;
-    } else {
-        FlopStatus = FLP_NORMAL;
-        if ((FlopStatus &= FLP_DATAREQ) != 0)
-            AssertIntCallback(gSlotId, INT_NMI, IS_NMI);
-    }
-    FlopData = data;
-}
-
-//----------------------------------------------------------------------
-// floppy get status
-//----------------------------------------------------------------------
-unsigned char SDCFloppyStatus()
-{
-    //DLOG_C("FloppyStatus %02x\n",FlopStatus);
-    return FlopStatus;
-}
-
-//----------------------------------------------------------------------
-// floppy read data
-//----------------------------------------------------------------------
-unsigned char SDCFloppyReadData()
-{
-    unsigned char rpy;
-    if (FlopRdCnt>0)  {
-        rpy = FlopRdBuf[256-FlopRdCnt];
-        FlopRdCnt--;
-    } else {
-        if ((FlopStatus &= FLP_DATAREQ) != 0)
-            AssertIntCallback(gSlotId, INT_NMI, IS_NMI);
-        FlopStatus = FLP_NORMAL;
-        rpy = 0;
-    }
-    return rpy;
 }
 
 //----------------------------------------------------------------------
@@ -1499,18 +1092,9 @@ unsigned char SDCPickReplyByte(unsigned char port)
 
     // When a stream block is exhausted load the next one
     if ((IFace.bufcnt < 1) && streaming) SDCStreamNextBlock();
+    //if ((IFace.bufcnt < 1) && streaming) SDCStreamImage();
 
     return rpy;
-}
-
-//----------------------------------------------------------------------
-// True while a send-block command ($Ax or $Ex) is waiting for its data
-//----------------------------------------------------------------------
-bool SDCReceivingBlock()
-{
-    if (IFace.bufcnt < 1 || streaming) return false;
-    unsigned char cmd = IFace.cmdcode & 0xF0;
-    return (cmd == 0xA0 || cmd == 0xE0);
 }
 
 //----------------------------------------------------------------------
@@ -1533,7 +1117,7 @@ void SDCBlockReceive(unsigned char byte)
             SDCUpdateSD();
             break;
         default:
-            DLOG_C("SDCBlockReceive invalid cmd %d\n",IFace.cmdcode);
+            DLOG("SDCBlockReceive invalid cmd %d\n",IFace.cmdcode);
             IFace.status = STA_FAIL;
             break;
         }
@@ -1562,11 +1146,13 @@ void SDCGetDirectoryLeaf()
     } else {
         IFace.reply_status = STA_FAIL | STA_NOTFOUND;
     }
-    DLOG_C("SDCGetDirectoryLeaf CurDir '%s' leaf '%s' \n", gCurDir.c_str(),leaf);
+    DLOG("SDCGetDirectoryLeaf CurDir '%s' leaf '%s' \n", gCurDir.c_str(),leaf);
 
     IFace.reply_mode = 0;
     SDCLoadReply(leaf, sizeof(leaf));
 }
+
+//======================== FLASH CONTROLLER ================================
 
 //----------------------------------------------------------------------
 // Flash control
@@ -1604,9 +1190,9 @@ void SDCFlashControl(unsigned char data)
 //    state 6 write bank # adr sect val 30 kill bank # sect (adr & 0x3000)
 //
 //----------------------------------------------------------------------
-unsigned char SDCWriteFlashBank(unsigned short adr)
+unsigned char FlashBank(unsigned short adr)
 {
-    DLOG_C("SDCWriteFlashBank %d %d %04X %02X\n",
+    DLOG("FlashBank %d %d %04X %02X\n",
             BankWriteState,BankWriteNum,adr,BankData);
 
     // BankWriteState controls the write or kill
@@ -1655,119 +1241,23 @@ unsigned char SDCWriteFlashBank(unsigned short adr)
 
 //----------------------------------------------------------------------
 // Read logical sector
-// cmdcode:
-//    b0 drive number
-//    b1 single sided flag
-//    b2 eight bit transfer flag
 //----------------------------------------------------------------------
 void SDCReadSector()
 {
+    // cmdcode b0: drive number
+    // p1 high ord LSN
+    // p2,p2 low order LSN 
+    unsigned int drive = IFace.cmdcode & 1;
     unsigned int lsn = (IFace.param1 << 16) + (IFace.param2 << 8) + IFace.param3;
 
-    //DLOG_C("R%d\n",lsn);
+    LOG_STAMPED(hsync_clock,"SDC read sector drive:%d lsn:%d", drive, lsn);
 
     IFace.reply_mode = ((IFace.cmdcode & 4) == 0) ? 0 : 1; // words : bytes
+
     if (!SDCReadDrive(IFace.cmdcode,lsn))
         IFace.status = STA_FAIL | STA_READERROR;
     else
         IFace.status = STA_NORMAL;
-}
-
-//----------------------------------------------------------------------
-// Stream image data ($9x)
-//
-// Per the CoCo SDC user guide the stream is a continuous read of the
-// mounted file's data in 512 byte blocks (the SD card native block
-// size). The 24 bit block number in the param registers selects the
-// first block. Block N is at file offset N*512; the disk image header,
-// sector size and single/double sided geometry do not apply.
-//
-//  cmdcode:
-//    b0 drive number
-//    b2 set for 8 bit transfers in $FF4B, clear for 16 bit $FF4A/$FF4B
-//
-// The CoCo polls for READY before the first byte of each block. The
-// stream ends (BUSY clears) after the last block is transferred, or
-// when aborted by the $D0 command.
-//----------------------------------------------------------------------
-void SDCStreamImage()
-{
-    stream_drive = IFace.cmdcode & 1;
-    IFace.reply_mode = ((IFace.cmdcode & 4) == 0) ? 0 : 1; // words : bytes
-    stream_block = (IFace.param1 << 16) + (IFace.param2 << 8) + IFace.param3;
-    stream_blocks = 0;
-
-    HANDLE hFile = gCocoDisk[stream_drive].hFile;
-    if (hFile == nullptr || hFile == INVALID_HANDLE_VALUE) {
-        DLOG_C("SDCStreamImage drive %d not mounted\n",stream_drive);
-        SDCStreamStop(STA_FAIL);
-        return;
-    }
-
-    // Size the stream from the actual file length
-    LARGE_INTEGER fsize{};
-    if (!GetFileSizeEx(hFile,&fsize)) {
-        DLOG_C("SDCStreamImage size error %s\n",util::LastErrorTxt());
-        SDCStreamStop(STA_FAIL);
-        return;
-    }
-    stream_blocks = (unsigned int)
-        ((fsize.QuadPart + STREAM_BLOCK_SIZE - 1) / STREAM_BLOCK_SIZE);
-
-    DLOG_C("SDCStreamImage drive %d block %u of %u mode %d\n",
-            stream_drive,stream_block,stream_blocks,IFace.reply_mode);
-
-    streaming = true;
-    SDCStreamNextBlock();
-}
-
-//----------------------------------------------------------------------
-// Load the next stream block into the reply buffer, or end the stream
-// if all blocks have been sent.
-//----------------------------------------------------------------------
-void SDCStreamNextBlock()
-{
-    if (!streaming) return;
-
-    if (stream_block >= stream_blocks) {
-        DLOG_C("SDCStreamImage done\n");
-        SDCStreamStop(STA_NORMAL);
-        return;
-    }
-
-    HANDLE hFile = gCocoDisk[stream_drive].hFile;
-    LARGE_INTEGER pos{};
-    pos.QuadPart = (LONGLONG) stream_block * STREAM_BLOCK_SIZE;
-    if (!SetFilePointerEx(hFile,pos,nullptr,FILE_BEGIN)) {
-        DLOG_C("SDCStreamImage seek error %s\n",util::LastErrorTxt());
-        SDCStreamStop(STA_FAIL);
-        return;
-    }
-
-    // A short final block is padded with zeros
-    char buf[STREAM_BLOCK_SIZE] = {};
-    DWORD cnt = 0;
-    if (!ReadFile(hFile,buf,STREAM_BLOCK_SIZE,&cnt,nullptr)) {
-        DLOG_C("SDCStreamImage read error %s\n",util::LastErrorTxt());
-        SDCStreamStop(STA_FAIL);
-        return;
-    }
-
-    snprintf(SDC_Status,16,"SDC:%d St %d,%u",gLoadedBank,stream_drive,stream_block);
-    SDCLoadReply(buf,STREAM_BLOCK_SIZE);
-    IFace.status = STA_BUSY | STA_READY;
-    stream_block++;
-}
-
-//----------------------------------------------------------------------
-// End a stream and set the final controller status
-//----------------------------------------------------------------------
-void SDCStreamStop(unsigned char status)
-{
-    streaming = false;
-    IFace.bufcnt = 0;
-    IFace.half_sent = 0;
-    IFace.status = status;
 }
 
 //----------------------------------------------------------------------
@@ -1776,9 +1266,13 @@ void SDCStreamStop(unsigned char status)
 void SDCWriteSector()
 {
     DWORD cnt = 0;
-    int drive = IFace.cmdcode & 1;
     unsigned int lsn = (IFace.param1 << 16) + (IFace.param2 << 8) + IFace.param3;
-    snprintf(SDC_Status,16,"SDC:%d Wr %d,%d",gLoadedBank,drive,lsn);
+    unsigned int drive = IFace.cmdcode & 1;
+
+    LOG_STAMPED(hsync_clock,"SDC write sector drive:%d lsn:%d", drive, lsn);
+
+    // Update status line
+    UpdStatusLine(drive, "Rd sect", lsn);
 
     if (gCocoDisk[drive].hFile == nullptr) {
         IFace.status = STA_FAIL;
@@ -1791,12 +1285,12 @@ void SDCWriteSector()
     }
     if (!WriteFile(gCocoDisk[drive].hFile,IFace.blkbuf,
                    gCocoDisk[drive].sectorsize,&cnt,nullptr)) {
-        DLOG_C("SDCWriteSector %d %s\n",drive,util::LastErrorTxt());
+        DLOG("Sector %d %s\n",drive,util::LastErrorTxt());
         IFace.status = STA_FAIL;
         return;
     }
     if (cnt != gCocoDisk[drive].sectorsize) {
-        DLOG_C("SDCWriteSector %d short write\n",drive);
+        DLOG("Sector %d short write\n",drive);
         IFace.status = STA_FAIL;
         return;
     }
@@ -1825,7 +1319,7 @@ void  SDCGetSectorCount() {
 void SDCGetMountedImageRec()
 {
     int drive = IFace.cmdcode & 1;
-    //DLOG_C("SDCGetMountedImageRec %d %s\n",drive,gCocoDisk[drive].fullpath);
+    //DLOG("SDCGetMountedImageRec %d %s\n",drive,gCocoDisk[drive].fullpath);
     if (strlen(gCocoDisk[drive].fullpath) == 0) {
         IFace.status = STA_FAIL;
     } else {
@@ -1835,22 +1329,23 @@ void SDCGetMountedImageRec()
 }
 
 //----------------------------------------------------------------------
-// $DO Abort stream and mount disk in a set of disks.
+// $DO Mount disk in a set or abort stream.
 // IFace.param1  0: Next disk 1-9: specific disk.
 // IFace.param2 b0: Blink Enable
 //----------------------------------------------------------------------
 void SDCControl()
 {
-    // Mount in set has '#' in $FF49. Anything else is Abort Stream,
-    // which is harmless if no stream is in progress.
-    if (streaming || IFace.param1 != '#') {
-        if (streaming) DLOG_C("SDCControl stream abort\n");
-        SDCStreamStop(STA_NORMAL);
-    } else {
+    // Mount in set has '#' in $FF49.
+    if (IFace.param1 == '#') {
         // TODO: Mount in set
-        DLOG_C("SDCControl Mount in set unsupported %d %d %d \n",
+        DLOG("SDCControl Mount in set unsupported %d %d %d \n",
                   IFace.cmdcode,IFace.param1,IFace.param2);
         IFace.status = STA_FAIL | STA_NOTFOUND;
+
+    // Anything else is Abort Stream.
+    } else if (streaming) {
+        DLOG_C("SDCControl stream abort\n");
+        SDCStreamStop(STA_NORMAL);
     }
 }
 
@@ -1874,13 +1369,13 @@ bool SDCSeekSector(unsigned char cmdcode, unsigned int lsn)
     // assumes the disk image is a single-sided floppy disk. If the
     // disk is actually double-sided the LSN must be adjusted.
     if (sside && gCocoDisk[drive].doublesided) {
-        DLOG_C("SDCSeekSector sside %d %d\n",drive,lsn);
+        DLOG("SDCSeekSector sside %d %d\n",drive,lsn);
         lsn = 2 * gCocoDisk[drive].tracksectors * trk + sec;
     }
 
     // Allow seek to expand a writable file to a resonable limit
     if (lsn > MAX_DSK_SECTORS) {
-        DLOG_C("SDCSeekSector exceed max image %d %d\n",drive,lsn);
+        DLOG("SDCSeekSector exceed max image %d %d\n",drive,lsn);
         return false;
     }
 
@@ -1889,7 +1384,7 @@ bool SDCSeekSector(unsigned char cmdcode, unsigned int lsn)
     pos.QuadPart = lsn * gCocoDisk[drive].sectorsize + gCocoDisk[drive].headersize;
 
     if (!SetFilePointerEx(gCocoDisk[drive].hFile,pos,nullptr,FILE_BEGIN)) {
-        DLOG_C("SDCSeekSector error %s\n",util::LastErrorTxt());
+        DLOG("SDCSeekSector error %s\n",util::LastErrorTxt());
         return false;
     }
     return true;
@@ -1905,7 +1400,7 @@ bool SDCReadDrive(unsigned char cmdcode, unsigned int lsn)
     int drive = cmdcode & 1;
     if (gCocoDisk[drive].hFile == nullptr ||
         gCocoDisk[drive].hFile == INVALID_HANDLE_VALUE) {
-        DLOG_C("SDCReadDrive %d not open\n",drive);
+        DLOG("SDCReadDrive %d not open\n");
         return false;
     }
 
@@ -1914,16 +1409,18 @@ bool SDCReadDrive(unsigned char cmdcode, unsigned int lsn)
     }
 
     if (!ReadFile(gCocoDisk[drive].hFile,buf,gCocoDisk[drive].sectorsize,&cnt,nullptr)) {
-        DLOG_C("SDCReadDrive %d %s\n",drive,util::LastErrorTxt());
+        DLOG("SDCReadDrive %d %s\n",drive,util::LastErrorTxt());
         return false;
     }
 
     if (cnt != gCocoDisk[drive].sectorsize) {
-        DLOG_C("SDCReadDrive %d short read\n",drive);
+        DLOG("SDCReadDrive %d short read\n",drive);
         return false;
     }
 
-    snprintf(SDC_Status,16,"SDC:%d Rd %d,%d",gLoadedBank,drive,lsn);
+    // Update status line
+    UpdStatusLine(drive, "Rd sect", lsn);
+
     SDCLoadReply(buf,cnt);
     return true;
 }
@@ -1934,7 +1431,7 @@ bool SDCReadDrive(unsigned char cmdcode, unsigned int lsn)
 void SDCLoadReply(const void *data, int count)
 {
     if ((count < 2) | (count > 512)) {
-        DLOG_C("SDCLoadReply bad count %d\n",count);
+        DLOG("SDCLoadReply bad count %d\n",count);
         return;
     }
 
@@ -1959,7 +1456,7 @@ void SDCLoadReply(const void *data, int count)
 //----------------------------------------------------------------------
 void SDCMountNewDisk (int drive, const char * path, int raw)
 {
-    DLOG_C("SDCMountNewDisk %d %s %d\n",drive,path,raw);
+    DLOG("SDCMountNewDisk %d %s %d\n",drive,path,raw);
     // limit drive to 0 or 1
     drive &= 1;
 
@@ -1985,11 +1482,12 @@ void SDCMountNewDisk (int drive, const char * path, int raw)
 //----------------------------------------------------------------------
 void UnloadDisk(int drive) {
     int d = drive & 1;
-    if (streaming && stream_drive == d) SDCStreamStop(STA_NORMAL);
+    if (streaming && stream_drive == d)
+        SDCStreamStop(STA_NORMAL);
     if ( gCocoDisk[d].hFile &&
          gCocoDisk[d].hFile != INVALID_HANDLE_VALUE) {
         CloseHandle(gCocoDisk[d].hFile);
-        DLOG_C("UnloadDisk %d %s\n",drive,gCocoDisk[d].name);
+        DLOG("UnloadDisk %d %s\n",drive,gCocoDisk[d].name);
     }
     gCocoDisk[d] = {};
 }
@@ -2005,7 +1503,7 @@ void UnloadDisk(int drive) {
 void SDCMountDisk (int drive, const char * path, int raw)
 {
 
-    DLOG_C("SDCMountDisk %d %s %d\n",drive,path,raw);
+    DLOG("SDCMountDisk %d %s %d\n",drive,path,raw);
 
     drive &= 1;
 
@@ -2014,11 +1512,10 @@ void SDCMountDisk (int drive, const char * path, int raw)
 
     // Check for UNLOAD.  Path will be an empty string.
     if (*path == '\0') {
-        DLOG_C("SDCMountDisk unload %d %s\n",drive,path);
+        DLOG("SDCMountDisk unload %d %s\n",drive,path);
         IFace.status = STA_NORMAL;
         if (drive == 0)
-	        SendMessage(gVccWindow,WM_VCC_UPD_MENU,(WPARAM) 0,(LPARAM) 0);
-            //SendMessage(gVccWindow,WM_COMMAND,(WPARAM) IDC_MSG_UPD_MENU,(LPARAM) 0);
+        SendMessage(gVccWindow,WM_VCC_UPD_MENU,(WPARAM) 0,(LPARAM) 0);
         return;
     }
 
@@ -2045,7 +1542,7 @@ void SDCMountDisk (int drive, const char * path, int raw)
 
     // Give up
     if (!found) {
-        DLOG_C("SDCMountDisk not found '%s'\n",file);
+        DLOG("SDCMountDisk not found '%s'\n",file);
         IFace.status = STA_FAIL | STA_NOTFOUND;
         return;
     }
@@ -2063,12 +1560,12 @@ bool SDCMountNext (int drive)
 
     // Can't mount next unless disk set has been loaded
     if (!gFileList.nextload_flag) {
-        DLOG_C("SDCMountNext disabled\n");
+        DLOG("SDCMountNext disabled\n");
         return false;
     }
 
     if (gFileList.files.size() <= 1) {
-        DLOG_C("SDCMountNext List empty or only one file\n");
+        DLOG("SDCMountNext List empty or only one file\n");
         return false;
     }
 
@@ -2076,10 +1573,10 @@ bool SDCMountNext (int drive)
 
     if (gFileList.cursor >= gFileList.files.size()) {
         gFileList.cursor = 0;
-        DLOG_C("SDCMountNext reset filelist cursor\n");
+        DLOG("SDCMountNext reset filelist cursor\n");
     }
 
-    DLOG_C("SDCMountNext %d %d\n",
+    DLOG("SDCMountNext %d %d\n",
                 gFileList.cursor, gFileList.files.size());
 
     // Open next image found on the drive
@@ -2105,7 +1602,7 @@ bool SDCMountNext (int drive)
 //----------------------------------------------------------------------
 void SDCOpenNew( int drive, const char * path, int raw)
 {
-    DLOG_C("SDCOpenNew %d '%s' %d %d %d\n",
+    DLOG("SDCOpenNew %d '%s' %d %d %d\n",
           drive,path,raw,IFace.param1,IFace.param2);
 
     // Number of sides controls file type
@@ -2115,7 +1612,7 @@ void SDCOpenNew( int drive, const char * path, int raw)
         break;
     case 1:    //NEW+
     case 2:    //NEW++
-        DLOG_C("SDCOpenNew SDF file not supported\n");
+        DLOG("SDCOpenNew SDF file not supported\n");
         IFace.status = STA_FAIL | STA_INVALID;
         return;
     }
@@ -2123,7 +1620,7 @@ void SDCOpenNew( int drive, const char * path, int raw)
     namespace fs = std::filesystem;
     fs::path fqn = fs::path(gSDRoot) / gCurDir / path;
     if (fs::is_directory(fqn)) {
-        DLOG_C("SDCOpenNew %s is a directory\n",path);
+        DLOG("SDCOpenNew %s is a directory\n",path);
         IFace.status = STA_FAIL | STA_INVALID;
         return;
     }
@@ -2137,8 +1634,8 @@ void SDCOpenNew( int drive, const char * path, int raw)
         nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
 
     if (gCocoDisk[drive].hFile == INVALID_HANDLE_VALUE) {
-        DLOG_C("SDCOpenNew fail %d file %s\n",drive,gCocoDisk[drive].fullpath);
-        DLOG_C("... %s\n",util::LastErrorTxt());
+        DLOG("SDCOpenNew fail %d file %s\n",drive,gCocoDisk[drive].fullpath);
+        DLOG("... %s\n",util::LastErrorTxt());
         IFace.status = STA_FAIL | STA_WIN_ERROR;
         return;
     }
@@ -2186,7 +1683,7 @@ void SDCOpenFound (int drive,int raw)
     int writeprotect = 0;
 
     if (gFileList.cursor >= gFileList.files.size()) {
-        DLOG_C("SDCOpenFound no file %d %d %d\n",
+        DLOG("SDCOpenFound no file %d %d %d\n",
             drive, gFileList.cursor, gFileList.files.size());
         return;
     }
@@ -2194,24 +1691,23 @@ void SDCOpenFound (int drive,int raw)
     UnloadDisk(drive);
 
     std::string name = gFileList.files[gFileList.cursor].name.c_str();
-    DLOG_C("SDCOpenFound drive %d %d %s\n",
+    DLOG("SDCOpenFound drive %d %d %s\n",
             drive, gFileList.cursor, name.c_str());
 
     if (gFileList.files[gFileList.cursor].isDir)
     {
         std::string pattern = name + "/*.DSK";
-        DLOG_C("SDCOpenFound %s directory initiate\n",pattern.c_str());
+        DLOG("SDCOpenFound %s directory initiate\n",pattern.c_str());
         if (SDCInitiateDir(pattern.c_str())) {
             SDCOpenFound(drive, 0);
             if (drive == 0)
-	            SendMessage(gVccWindow,WM_VCC_UPD_MENU,(WPARAM) 0,(LPARAM) 0);
-                //SendMessage(gVccWindow,WM_COMMAND,(WPARAM) IDC_MSG_UPD_MENU,(LPARAM) 0);
+            SendMessage(gVccWindow,WM_VCC_UPD_MENU,(WPARAM) 0,(LPARAM) 0);
         }
         return;
     }
 
     std::string file = gFileList.directory + "/" + name;
-    DLOG_C("SDCOpenFound %s\n", file.c_str());
+    DLOG("SDCOpenFound %s\n", file.c_str());
 
     gCocoDisk[drive].hFile = CreateFileA(
         file.c_str(),
@@ -2224,8 +1720,8 @@ void SDCOpenFound (int drive,int raw)
     );
 
     if (gCocoDisk[drive].hFile == INVALID_HANDLE_VALUE) {
-        DLOG_C("SDCOpenFound fail %d file %s\n",drive,file.c_str());
-        DLOG_C("... %s\n",util::LastErrorTxt());
+        DLOG("SDCOpenFound fail %d file %s\n",drive,file.c_str());
+        DLOG("... %s\n",util::LastErrorTxt());
         int ecode = GetLastError();
         if (ecode == ERROR_SHARING_VIOLATION) {
             IFace.status = STA_FAIL | STA_INUSE;
@@ -2261,7 +1757,7 @@ void SDCOpenFound (int drive,int raw)
         DWORD bytes_read = 0;
         BOOL rc = ReadFile(gCocoDisk[drive].hFile,header,12,&bytes_read,nullptr);
         if (!rc || bytes_read < 12) {
-            DLOG_C("SDCOpenFound header read error\n");
+            DLOG("SDCOpenFound header read error\n");
             IFace.status = STA_FAIL | STA_INVALID;
             return;
         }
@@ -2273,14 +1769,14 @@ void SDCOpenFound (int drive,int raw)
         if ((gCocoDisk[drive].size >= 219262) &&  // is this reasonable?
             (strncmp("SDF1",(const char *) header,4) == 0)) {
             gCocoDisk[drive].type = DTYPE_SDF;
-            DLOG_C("SDCOpenFound SDF file unsupported\n");
+            DLOG("SDCOpenFound SDF file unsupported\n");
             IFace.status = STA_FAIL | STA_INVALID;
             return;
         }
 
         unsigned int numsec;
         gCocoDisk[drive].headersize = gCocoDisk[drive].size & 255;
-        DLOG_C("SDCOpenFound headersize %d\n",gCocoDisk[drive].headersize);
+        DLOG("SDCOpenFound headersize %d\n",gCocoDisk[drive].headersize);
         switch (gCocoDisk[drive].headersize) {
         // JVC optional header bytes
         case 4: // First Sector     = header[3]   1 assumed
@@ -2294,7 +1790,7 @@ void SDCOpenFound (int drive,int raw)
         // JVC or OS9 disk if no header, side count per file size
         case 0:
             numsec = gCocoDisk[drive].size >> 8;
-            DLOG_C("SDCOpenFound JVC/OS9 sectors %d\n",numsec);
+            DLOG("SDCOpenFound JVC/OS9 sectors %d\n",numsec);
             gCocoDisk[drive].doublesided = ((numsec > 720) && (numsec <= 2880));
             gCocoDisk[drive].type = DTYPE_JVC;
             break;
@@ -2306,7 +1802,7 @@ void SDCOpenFound (int drive,int raw)
             break;
         // Unknown or unsupported
         default: // More than 4 byte header is not supported
-            DLOG_C("SDCOpenFound unsuported image type %d %d\n",
+            DLOG("SDCOpenFound unsuported image type %d %d\n",
                 drive, gCocoDisk[drive].headersize);
             IFace.status = STA_FAIL | STA_INVALID;
             return;
@@ -2331,8 +1827,8 @@ void SDCOpenFound (int drive,int raw)
             gCocoDisk[drive].fullpath, GENERIC_READ|GENERIC_WRITE, FILE_SHARE_READ,
             nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
         if (gCocoDisk[drive].hFile == INVALID_HANDLE_VALUE) {
-            DLOG_C("SDCOpenFound reopen fail %d\n",drive);
-            DLOG_C("... %s\n",util::LastErrorTxt());
+            DLOG("SDCOpenFound reopen fail %d\n",drive);
+            DLOG("... %s\n",util::LastErrorTxt());
             IFace.status = STA_FAIL | STA_WIN_ERROR;
             return;
         }
@@ -2342,6 +1838,16 @@ void SDCOpenFound (int drive,int raw)
 	        SendMessage(gVccWindow,WM_VCC_UPD_MENU,(WPARAM) 0,(LPARAM) 0);
 
     IFace.status = STA_NORMAL;
+
+    LOG_STAMPED (
+        hsync_clock,"SDC MOUNT %s dr:%d siz:%d ty:%d ds:%d",
+        gCocoDisk[drive].name,
+        drive,
+        gCocoDisk[drive].size,
+        gCocoDisk[drive].type,
+        gCocoDisk[drive].doublesided
+    );
+
     return;
 }
 
@@ -2354,7 +1860,7 @@ std::string SDCGetFullPath(const std::string& file)
     if (gCurDir.size() > 0) out += '/' + gCurDir;
     out += '/' + FixFATPath(file);
 
-    DLOG_C("SDCGetFullPath in %s out %s\n",file.c_str(),out.c_str());
+    DLOG("SDCGetFullPath in %s out %s\n",file.c_str(),out.c_str());
     return (out);
 }
 
@@ -2370,12 +1876,12 @@ void SDCRenameFile(const char *names)
     p += sfrom.size() + 1;
     std::string starget = p;
 
-    DLOG_C("SDCRenameFile %s to %s\n",sfrom.c_str(),starget.c_str());
+    DLOG("SDCRenameFile %s to %s\n",sfrom.c_str(),starget.c_str());
     std::string from = SDCGetFullPath(sfrom);
     std::string target = SDCGetFullPath(starget);
 
     if (std::rename(from.c_str(),target.c_str())) {
-        DLOG_C("SDCRenameFile %s\n", strerror(errno));
+        DLOG("SDCRenameFile %s\n", strerror(errno));
         IFace.status = STA_FAIL | STA_WIN_ERROR;
     } else {
         IFace.status = STA_NORMAL;
@@ -2393,11 +1899,11 @@ void SDCKillFile(const char* file)
     fs::path p = SDCGetFullPath(std::string(file));
     std::error_code ec;
 
-    DLOG_C("SDCKillFile %s\n",file);
+    DLOG("SDCKillFile %s\n",file);
 
     // Does it exist?
     if (!fs::exists(p, ec)) {
-        DLOG_C("SDCKillFile does not exist\n");
+        DLOG("SDCKillFile does not exist\n");
         IFace.status = STA_FAIL | STA_NOTFOUND;
         return;
     }
@@ -2406,7 +1912,7 @@ void SDCKillFile(const char* file)
         if (fs::remove(p, ec)) {
             IFace.status = STA_NORMAL;
         } else {
-            DLOG_C("SDCKillFile error: %s\n", ec.message().c_str());
+            DLOG("SDCKillFile error: %s\n", ec.message().c_str());
             IFace.status = STA_FAIL | STA_WPROTECT;
         }
         return;
@@ -2418,10 +1924,10 @@ void SDCKillFile(const char* file)
                 IFace.status = STA_NORMAL;
             } else {
                 IFace.status = STA_FAIL | STA_WPROTECT;
-                DLOG_C("SDCKillFile dir error: %s\n", ec.message().c_str());
+                DLOG("SDCKillFile dir error: %s\n", ec.message().c_str());
             }
         } else {
-            DLOG_C("SDCKillFile directory not empty\n");
+            DLOG("SDCKillFile directory not empty\n");
             IFace.status = STA_FAIL | STA_NOTEMPTY;
         }
         return;
@@ -2441,12 +1947,12 @@ void SDCMakeDirectory(const char* name)
     std::string s = SDCGetFullPath(std::string(name));
     fs::path p(s);
 
-    DLOG_C("SDCMakeDirectory %s\n", s.c_str());
+    DLOG("SDCMakeDirectory %s\n", s.c_str());
 
     std::error_code ec;
 
     if (fs::exists(p, ec)) {
-        DLOG_C("SDCMakeDirectory already exists\n");
+        DLOG("SDCMakeDirectory already exists\n");
         IFace.status = STA_FAIL | STA_INVALID;
         return;
     }
@@ -2454,7 +1960,7 @@ void SDCMakeDirectory(const char* name)
     if (fs::create_directory(p, ec)) {
         IFace.status = STA_NORMAL;
     } else {
-        DLOG_C("SDCMakeDirectory error: %s\n", ec.message().c_str());
+        DLOG("SDCMakeDirectory error: %s\n", ec.message().c_str());
         IFace.status = STA_FAIL | STA_WIN_ERROR;
     }
 }
@@ -2463,7 +1969,6 @@ void SDCMakeDirectory(const char* name)
 // Set the Current Directory relative to previous current or to SDRoot
 // This is complicated by the many ways a user can change the directory
 //----------------------------------------------------------------------
-
 void SDCSetCurDir(const char* rawbranch)
 {
     namespace fs = std::filesystem;
@@ -2488,8 +1993,7 @@ void SDCSetCurDir(const char* rawbranch)
             start = slash + 1;
         }
     }
-    // Also accept the 11 character FAT form of a single name with an
-    // extension (e.g. "SUBDIR  EXT").
+    // Also accept the 11 character FAT form
     if (trimmed.length() == 11 && trimmed.find_first_of("./") == std::string::npos)
         trimmed = FixFATPath(trimmed);
     const char* branch = trimmed.c_str();
@@ -2499,7 +2003,7 @@ void SDCSetCurDir(const char* rawbranch)
 
     // "." or "" no change
     if (*branch == '\0' || strcmp(branch, ".") == 0) {
-        DLOG_C("SetCurdir no change\n");
+        DLOG("SetCurdir no change\n");
         IFace.status = STA_NORMAL;
         return;
     }
@@ -2507,7 +2011,7 @@ void SDCSetCurDir(const char* rawbranch)
     // "/" go to root
     if (strcmp(branch, "/") == 0) {
         gCurDir = "";
-        DLOG_C("SetCurdir to root\n");
+        DLOG("SetCurdir to root\n");
         IFace.status = STA_NORMAL;
         return;
     }
@@ -2517,14 +2021,14 @@ void SDCSetCurDir(const char* rawbranch)
         cur = cur.parent_path();
         gCurDir = cur.string();
         util::FixDirSlashes(gCurDir);
-        DLOG_C("SetCurdir back %s\n", gCurDir.c_str());
+        DLOG("SetCurdir back %s\n", gCurDir.c_str());
         IFace.status = STA_NORMAL;
         return;
     }
 
     //  Reject "//"
     if (strncmp(branch, "//", 2) == 0) {
-        DLOG_C("SetCurdir // invalid\n");
+        DLOG("SetCurdir // invalid\n");
         IFace.status = STA_FAIL | STA_INVALID;
         return;
     }
@@ -2541,7 +2045,7 @@ void SDCSetCurDir(const char* rawbranch)
 
     //  Validate directory
     if (!fs::is_directory(candidate)) {
-        DLOG_C("SetCurdir not a directory %s\n", candidate.string().c_str());
+        DLOG("SetCurdir not a directory %s\n", candidate.string().c_str());
         IFace.status = STA_FAIL | STA_NOTFOUND;
         return;
     }
@@ -2558,7 +2062,7 @@ void SDCSetCurDir(const char* rawbranch)
     gCurDir = newCur.string();
     util::FixDirSlashes(gCurDir);
 
-    DLOG_C("SetCurdir set to '%s'\n", gCurDir.c_str());
+    DLOG("SetCurdir set to '%s'\n", gCurDir.c_str());
     IFace.status = STA_NORMAL;
 }
 
@@ -2568,7 +2072,7 @@ void SDCSetCurDir(const char* rawbranch)
 bool SDCInitiateDir(const char * path)
 {
     bool rc;
-    DLOG_C("SDCInitiateDir '%s'\n",path);
+    DLOG("SDCInitiateDir '%s'\n",path);
 
     // Append "*.*" if last char in path is '/';
     size_t l = strlen(path);
@@ -2597,11 +2101,10 @@ FileRecord::FileRecord(const HostFile& hf) noexcept
     memset(this, 0, sizeof(*this));
     // name and type
     sfn_from_lfn(FR_name, FR_type, hf.name);
-    // FAT short names are always upper case on a real SD card, and CoCo
-    // software compares against upper case (e.g. "DSK", "CSM"). The host
-    // file system is case-insensitive, so names sent back still match.
-    for (char& c : FR_name) c = (char) toupper((unsigned char) c);
-    for (char& c : FR_type) c = (char) toupper((unsigned char) c);
+    // FAT short names are upper case. Programs compare directory
+    // records against upper case names (e.g. SDCM.BIN filters on "CSM").
+    for (auto& c : FR_name) c = (char) toupper((unsigned char) c);
+    for (auto& c : FR_type) c = (char) toupper((unsigned char) c);
     // Attributes
     FR_attrib = 0;
     if (hf.isDir)     FR_attrib |= 0x10;
@@ -2619,7 +2122,7 @@ FileRecord::FileRecord(const HostFile& hf) noexcept
 //-------------------------------------------------------------------
 void GetFileList(const std::string& pattern)
 {
-    DLOG_C("GetFileList %s\n",pattern.c_str());
+    DLOG("GetFileList %s\n",pattern.c_str());
 
     // Init search results
     gFileList = {};
@@ -2668,7 +2171,7 @@ void GetFileList(const std::string& pattern)
     // Save directory
     gFileList.directory = search_dir;
 
-    DLOG_C("GetFileList found %d\n",gFileList.files.size());
+    DLOG("GetFileList found %d\n",gFileList.files.size());
 }
 
 //-------------------------------------------------------------------
@@ -2694,7 +2197,7 @@ bool SearchFile(const std::string& pat)
     // Fill gFileList with files found.
     GetFileList(pat);
     // Update menu to show next disk status
-	SendMessage(gVccWindow,WM_VCC_UPD_MENU,(WPARAM) 0,(LPARAM) 0);
+    SendMessage(gVccWindow,WM_VCC_UPD_MENU,(WPARAM) 0,(LPARAM) 0);
     // Return true if something found
     return (gFileList.files.size() > 0);
 }
@@ -2725,7 +2228,7 @@ std::string FixFATPath(const std::string& sdcpath)
 
     std::filesystem::path out = p.parent_path() / fname;
 
-    DLOG_C("FixFATPath in %s out %s\n",sdcpath.c_str(),out.generic_string().c_str());
+    DLOG("FixFATPath in %s out %s\n",sdcpath.c_str(),out.generic_string().c_str());
     return out.generic_string();
 }
 

@@ -31,16 +31,18 @@ This file is part of VCC (Virtual Color Computer).
 #include <vcc/util/DialogOps.h>
 #include <vcc/util/logger.h>
 #include "config.h"
+#include <string_view>
+
 
 static HINSTANCE g_hinstDLG;
 
 namespace VCC::Debugger::UI
 {
-	const std::string cWindowSizeX("WindowSizeX");
-	const std::string cWindowSizeY("WindowSizeY");
-	const std::string cWindowPosX("WindowPosX");
-	const std::string cWindowPosY("WindowPosY");
-	const std::string cSection("ExecutionTrace");
+	const std::string_view cWindowSizeX("WindowSizeX");
+	const std::string_view cWindowSizeY("WindowSizeY");
+	const std::string_view cWindowPosX("WindowPosX");
+	const std::string_view cWindowPosY("WindowPosY");
+	const std::string_view cSection("ExecutionTrace");
 
 	HWND ExecutionTraceWindow = nullptr;
 	HWND hWndExecutionTrace;
@@ -1318,7 +1320,7 @@ namespace VCC::Debugger::UI
 			rect.h = clientHeight - cHeaderHeight;
 
 			auto& s = Setting();
-			auto write = [&](const std::string& key, int value)
+			auto write = [&](auto& key, int value)
 			{
 				s.write(cSection, key, value);
 			};
@@ -1343,7 +1345,7 @@ namespace VCC::Debugger::UI
 			if (!GetAsyncKeyState(VK_SHIFT))
 			{
 				auto& s = Setting();
-				auto read = [&](const std::string& key, int& value)
+				auto read = [&](auto& key, int& value)
 				{
 					value = s.read(cSection, key, value);
 				};

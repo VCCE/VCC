@@ -80,19 +80,19 @@ const char *cDbgHelp =
 
 }
 
-const std::string MemoryWindow::cMemoryWindow("MemoryWindow");
-const std::string MemoryWindow::cMemoryWindow2("MemoryWindow2");
-const std::string MemoryWindow::cWindowSizeX("WindowSizeX");
-const std::string MemoryWindow::cWindowSizeY("WindowSizeY");
-const std::string MemoryWindow::cWindowPosX("WindowPosX");
-const std::string MemoryWindow::cWindowPosY("WindowPosY");
-const std::string MemoryWindow::cAddress("Address");
-const std::string MemoryWindow::cAddressMode("AddressMode");
-const std::string MemoryWindow::cViewMode("ViewMode");
-const std::string MemoryWindow::cHex("Hex");
-const std::string MemoryWindow::cWide("Wide");
-const std::string MemoryWindow::cDataWidth("DataWidth");
-const std::string MemoryWindow::cDataPosX("DataPosX");
+const std::string_view MemoryWindow::cMemoryWindow("MemoryWindow");
+const std::string_view MemoryWindow::cMemoryWindow2("MemoryWindow2");
+const std::string_view MemoryWindow::cWindowSizeX("WindowSizeX");
+const std::string_view MemoryWindow::cWindowSizeY("WindowSizeY");
+const std::string_view MemoryWindow::cWindowPosX("WindowPosX");
+const std::string_view MemoryWindow::cWindowPosY("WindowPosY");
+const std::string_view MemoryWindow::cAddress("Address");
+const std::string_view MemoryWindow::cAddressMode("AddressMode");
+const std::string_view MemoryWindow::cViewMode("ViewMode");
+const std::string_view MemoryWindow::cHex("Hex");
+const std::string_view MemoryWindow::cWide("Wide");
+const std::string_view MemoryWindow::cDataWidth("DataWidth");
+const std::string_view MemoryWindow::cDataPosX("DataPosX");
 
 struct MemoryWindow::Measurements
 {
@@ -603,7 +603,7 @@ void MemoryWindow::SaveSettings()
 
 		auto& s = Setting();
 		auto& section = winIndex ? cMemoryWindow2 : cMemoryWindow;
-		auto write = [&](const std::string& key, int value)
+		auto write = [&](auto& key, int value)
 		{
 			s.write(section, key, value);
 		};
@@ -630,7 +630,7 @@ void MemoryWindow::LoadSettings()
 {
 	auto& s = Setting();
 	auto& section = winIndex ? cMemoryWindow2 : cMemoryWindow;
-	auto read = [&](const std::string& key, int& value)
+	auto read = [&](auto& key, int& value)
 	{
 		value = s.read(section, key, value);
 	};
@@ -2046,7 +2046,7 @@ void MemoryWindow::SetWindowRect()
 		{
 			auto& s = Setting();
 			auto& section = winIndex ? cMemoryWindow2 : cMemoryWindow;
-			auto read = [&](const std::string& key, int& value)
+			auto read = [&](auto& key, int& value)
 			{
 				value = s.read(section, key, value);
 			};

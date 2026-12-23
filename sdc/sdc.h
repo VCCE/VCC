@@ -1,3 +1,4 @@
+//======================================================================
 // SDC simulator DLL
 //
 // By E J Jaquay 2025
@@ -23,13 +24,39 @@
 
 #pragma once
 
+#include <algorithm>
+#include <filesystem>
+#include <stdio.h>
+#include <Shlwapi.h>
+#pragma warning(push)
+#pragma warning(disable:4091)
+#include <ShlObj.h>
+#pragma warning(pop)
+#include <string>
+#include <vector>
 #include <Windows.h>
+
+#include <vcc/devices/cloud9.h>
 #include <vcc/util/logger.h>
+#include <vcc/util/DialogOps.h>
+#include <vcc/bus/cpak_cartridge_definitions.h>
+#include <vcc/util/limits.h>
+
+#include <vcc/util/fileutil.h>
+#include <vcc/util/textutil.h>
+#include <vcc/util/settings.h>
+#include <vcc/bus/cartridge_menu.h>
+#include <vcc/bus/cartridge_messages.h>
+
+//#include <string>
+//#include <vector>
+//#include <Windows.h>
+//#include <vcc/util/logger.h>
 #include <vcc/util/interrupts.h>
 
 #include "resource.h"
 
-// Return values for status register
+// Return values for status register (sdc mode)
 #define STA_NORMAL    0x00
 #define STA_BUSY      0x01
 #define STA_READY     0x02   // reply from command is ready
@@ -44,16 +71,6 @@
 #define STA_NOTEMPTY  0x20   // Delete directory error
 #define STA_WPROTECT  0x40   // write protect error
 #define STA_FAIL      0x80
-
-#define FLP_NORMAL    0x00
-#define FLP_BUSY      0x01   // b0 Busy
-#define FLP_DATAREQ   0x02   // b1 DRQ
-#define FLP_DATALOST  0x04   // b2 Lost data
-#define FLP_READERR   0x08   // b3 Read error (CRC)
-#define FLP_SEEKERR   0x10   // b4 Seek error
-#define FLP_WRITEERR  0x20   // b5 Write error (Fault)
-#define FLP_READONLY  0x40   // b6 Write protected
-#define FLP_NOTREADY  0x80   // b7 Not ready
 
 // Single byte file attributes for File info records
 #define ATTR_NORM     0x00
@@ -147,11 +164,12 @@ struct CocoDisk
         fullpath[0] = '\0';
     };
 };
+extern CocoDisk gCocoDisk[2];
 
 // SDC CoCo Interface
 struct Interface
 {
-    int sdclatch;
+    bool cmdlatch;
     unsigned char cmdcode;
     unsigned char status;
     unsigned char reply1;
@@ -160,11 +178,66 @@ struct Interface
     unsigned char param1;
     unsigned char param2;
     unsigned char param3;
-    unsigned char reply_mode;  // 0=words, 1=bytes
+    unsigned char reply_mode;
     unsigned char reply_status;
     unsigned char half_sent;
     int bufcnt;
     char *bufptr;
     char blkbuf[600];
+
+    Interface() :
+        cmdlatch(false),
+        cmdcode(0),
+        status(0),
+        reply1(0),
+        reply2(0),
+        reply3(0),
+        param1(0),
+        param2(0),
+        param3(0),
+        reply_mode(0),
+        reply_status(0),
+        half_sent(0),
+        bufcnt(0),
+        bufptr(blkbuf) {}
+    void Reset() {
+        cmdlatch = false;
+        cmdcode = 0;
+        param1 = 0;
+        param2 = 0;
+        param3 = 0;
+        reply_mode = 0;
+        reply_status = 0;
+        half_sent = 0;
+        bufcnt = 0;
+        bufptr = blkbuf;
+    }
 };
+
+// Defined in SDC_Floppy
+extern void PingFloppy();
+extern void FloppyPortWrite(unsigned char data, unsigned char port);
+extern unsigned char FloppyPortRead(unsigned char port);
+
+// Referenced in SDC_Floppy
+extern void AssertNMI();
+extern bool SDCSeekSector(unsigned char,unsigned int);
+
+// Defined in SDC_config
+extern void InitSettings(std::string configuration_path);
+extern void LoadConfig();
+extern HWND hConfigureDlg;
+extern LRESULT CALLBACK SDC_Configure(HWND, UINT, WPARAM, LPARAM);
+
+// Referenced in SDC_config
+extern int ClockEnable;
+extern unsigned char gStartupBank;
+extern FileList gFileList;
+extern VCC::Bus::cartridge_menu SdcMenu;
+extern std::string gSDRoot;
+extern std::string gCurDir;
+extern std::string gRomPath;
+extern char FlashFile[8][MAX_PATH];
+extern HWND gVccWindow;
+extern void UnloadDisk(int);
 

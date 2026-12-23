@@ -29,6 +29,7 @@ This file is part of VCC (Virtual Color Computer).
 #include "OpDecoder.h"
 #include "Disassembler.h"
 #include "Event.h"
+#include "DebugMgr.h"
 
 #if defined(_WIN64)
 #define MSABI 
@@ -131,6 +132,7 @@ namespace Private
 static int CycleCounter=0;
 #endif
 static unsigned int SyncWaiting=0;
+static unsigned int CwaiWaiting = 0;
 unsigned short temp16;
 static signed short stemp16;
 static signed char stemp8;
@@ -250,6 +252,7 @@ void HD6309Reset()
 	cc[I]=1;
 	cc[F]=1;
 	SyncWaiting=0;
+	CwaiWaiting = 0;
 	ClearInterrupts();
 	PC_REG=MemRead16(VRESET);	//PC gets its reset vector
 	SetMapType(0);	//shouldn't be here
@@ -2130,7 +2133,9 @@ void Lds_I()
 	cc[N] = NTEST16(S_REG);
 	cc[V] = 0;
 	PC_REG+=2;
+	auto oS_REG = S_REG;
 	Cycles(4);//CycleCounter+=4;
+	IDEBUG(SetStack(S_REG, oS_REG));
 }
 
 void Ldq_D()
@@ -3690,13 +3695,16 @@ void Lbra_R()
 
 void Lbsr_R()
 { //17
+	auto sPC_REG = PC_REG - 1;
 	*spostword=IMMADDRESS(PC_REG);
 	PC_REG+=2;
+	auto nPC_REG = PC_REG;
 	S_REG--;
 	MemWrite8(pc.B.lsb,S_REG--);
 	MemWrite8(pc.B.msb,S_REG);
 	PC_REG+=*spostword;
 	Cycles(NatEmuCycles97);//CycleCounter+=NatEmuCycles97;
+	IDEBUG(Call(PC_REG, sPC_REG, nPC_REG));
 }
 
 void Daa_I()
@@ -4101,9 +4109,11 @@ void Puls_M()
 	}
 	if (postbyte & 0x80)
 	{
+		auto oPC_REG = PC_REG;
 		pc.B.msb=MemRead8( S_REG++);
 		pc.B.lsb=MemRead8( S_REG++);
 		Cycles(2);//CycleCounter+=2;
+		IDEBUG(Return(PC_REG, oPC_REG));
 	}
 	Cycles(NatEmuCycles54);//CycleCounter+=NatEmuCycles54;
 }
@@ -4210,9 +4220,11 @@ void Pulu_M()
 
 void Rts_I()
 { //39
+	auto oPC_REG = PC_REG;
 	pc.B.msb=MemRead8(S_REG++);
 	pc.B.lsb=MemRead8(S_REG++);
 	Cycles(NatEmuCycles51);//CycleCounter+=NatEmuCycles51;
+	IDEBUG(Return(PC_REG, oPC_REG));
 }
 
 void Abx_I()
@@ -4244,8 +4256,35 @@ void Rti_I()
 		u.B.lsb=MemRead8(S_REG++);
 		Cycles(9);//CycleCounter+=9;
 	}
+	auto oPC_REG = PC_REG;
 	pc.B.msb=MemRead8(S_REG++);
 	pc.B.lsb=MemRead8(S_REG++);
+	IDEBUG(Return(PC_REG, oPC_REG));
+}
+
+// Stack all registers with E set, as done by IRQ, NMI and CWAI
+static void StackEntireState()
+{
+	cc[E] = 1;
+	MemWrite8(pc.B.lsb, --S_REG);
+	MemWrite8(pc.B.msb, --S_REG);
+	MemWrite8(u.B.lsb, --S_REG);
+	MemWrite8(u.B.msb, --S_REG);
+	MemWrite8(y.B.lsb, --S_REG);
+	MemWrite8(y.B.msb, --S_REG);
+	MemWrite8(x.B.lsb, --S_REG);
+	MemWrite8(x.B.msb, --S_REG);
+	MemWrite8(dp.B.msb, --S_REG);
+	if (md[NATIVE6309])
+	{
+		MemWrite8((F_REG), --S_REG);
+		MemWrite8((E_REG), --S_REG);
+		Cycles(2);
+	}
+	MemWrite8(B_REG, --S_REG);
+	MemWrite8(A_REG, --S_REG);
+	MemWrite8(getcc(), --S_REG);
+	Cycles(12);
 }
 
 void Cwai_I()
@@ -4254,8 +4293,10 @@ void Cwai_I()
 	ccbits=getcc();
 	ccbits = ccbits & postbyte;
 	setcc(ccbits);
+	StackEntireState();
 	Cycles(2);//CycleCounter = gCycleFor;
 	SyncWaiting=1;
+	CwaiWaiting = 1;
 }
 
 void Mul_I()
@@ -5030,12 +5071,15 @@ void Cmpx_M()
 
 void Bsr_R()
 { //8D
+	auto sPC_REG = PC_REG - 1;
 	*spostbyte=MemRead8(PC_REG++);
 	S_REG--;
+	auto nPC_REG = PC_REG;
 	MemWrite8(pc.B.lsb,S_REG--);
 	MemWrite8(pc.B.msb,S_REG);
 	PC_REG+=*spostbyte;
 	Cycles(NatEmuCycles76);//CycleCounter+=NatEmuCycles76;
+	IDEBUG(Call(PC_REG, sPC_REG, nPC_REG));
 }
 
 void Ldx_M()
@@ -5190,12 +5234,15 @@ void Cmpx_D()
 
 void Jsr_D()
 { //9D
+	auto sPC_REG = PC_REG - 1;
 	temp16 = DPADDRESS(PC_REG++);
+	auto nPC_REG = PC_REG;
 	S_REG--;
 	MemWrite8(pc.B.lsb,S_REG--);
 	MemWrite8(pc.B.msb,S_REG);
 	PC_REG=temp16;
 	Cycles(NatEmuCycles76);//CycleCounter+=NatEmuCycles76;
+	IDEBUG(Call(PC_REG, sPC_REG, nPC_REG));
 }
 
 void Ldx_D()
@@ -5359,12 +5406,15 @@ void Cmpx_X()
 
 void Jsr_X()
 { //AD
+	auto sPC_REG = PC_REG - 1;
 	temp16=INDADDRESS(PC_REG++);
+	auto nPC_REG = PC_REG;
 	S_REG--;
 	MemWrite8(pc.B.lsb,S_REG--);
 	MemWrite8(pc.B.msb,S_REG);
 	PC_REG=temp16;
 	Cycles(NatEmuCycles76);//CycleCounter+=NatEmuCycles76;
+	IDEBUG(Call(PC_REG, sPC_REG, nPC_REG));
 }
 
 void Ldx_X()
@@ -5541,13 +5591,16 @@ void Cmpx_E()
 
 void Bsr_E()
 { //BD
+	auto sPC_REG = PC_REG - 1;
 	postword=IMMADDRESS(PC_REG);
 	PC_REG+=2;
+	auto nPC_REG = PC_REG;
 	S_REG--;
 	MemWrite8(pc.B.lsb,S_REG--);
 	MemWrite8(pc.B.msb,S_REG);
 	PC_REG=postword;
 	Cycles(NatEmuCycles87);//CycleCounter+=NatEmuCycles87;
+	IDEBUG(Call(PC_REG, sPC_REG, nPC_REG));
 }
 
 void Ldx_E()
@@ -5951,11 +6004,12 @@ void Bitb_X()
 
 void Ldb_X()
 { //E6
+	Cycles(3);
 	B_REG=MemRead8(INDADDRESS(PC_REG++));
 	cc[Z] = ZTEST(B_REG);
 	cc[N] = NTEST8(B_REG);
 	cc[V] = 0;
-	Cycles(4);//CycleCounter+=4;
+	Cycles(1);//CycleCounter+=4;
 }
 
 void Stb_X()
@@ -6122,12 +6176,15 @@ void Bitb_E()
 
 void Ldb_E()
 { //F6
+	Cycles(1);
+	Cycles(NatEmuCycles32);
 	B_REG=MemRead8(IMMADDRESS(PC_REG));
 	cc[Z] = ZTEST(B_REG);
 	cc[N] = NTEST8(B_REG);
 	cc[V] = 0;
 	PC_REG+=2;
-	Cycles(NatEmuCycles54);//CycleCounter+=NatEmuCycles54;
+	Cycles(1);
+	//Cycles(NatEmuCycles54);//CycleCounter+=NatEmuCycles54;
 }
 
 void Stb_E()
@@ -7068,7 +7125,7 @@ int HD6309Exec(int CycleFor)
 			EmuState.Debugger.Halt();
 			return(CycleFor - GetCycles());
 		}
-
+		IDEBUG(CheckBreakpoints(PC_REG));
 		// Halted instruction pending.
 		if (HaltedInsPending) {
 			VCC::ApplyHaltpoints(false);
@@ -7085,7 +7142,8 @@ int HD6309Exec(int CycleFor)
 		{
 			Cycles(1); //++CycleCounter; // nvma cycle
 
-			if (NMI() || FIRQ() || IRQ())
+			// any interrupt ends SYNC, but a masked one doesn't end CWAI
+			if (NMI() || (FIRQ() && !(CwaiWaiting && CC(F))) || (IRQ() && !(CwaiWaiting && CC(I))))
 			{
 				Cycles(1); //++CycleCounter; // nvma cycle
 
@@ -7169,45 +7227,28 @@ void cpu_firq()
 	if (EmuState.Debugger.IsTracing())
 		EmuState.Debugger.TraceCaptureInterruptServicing(INT_FIRQ, GetCycles(), HD6309GetState());
 
-	switch (md[FIRQMODE])
+	auto sPC_REG = PC_REG;
+	if (!CwaiWaiting)
 	{
-		case 0:
+		if (md[FIRQMODE])	//6309
+		{
+			StackEntireState();
+		}
+		else
+		{
 			cc[E] = 0; // Turn E flag off
 			MemWrite8(pc.B.lsb, --S_REG);
 			MemWrite8(pc.B.msb, --S_REG);
 			MemWrite8(getcc(), --S_REG);
-			cc[I] = 1;
-			cc[F] = 1;
-			PC_REG = MemRead16(VFIRQ);
-			Cycles(10);
-			break;
-
-		case 1:		//6309
-			cc[E] = 1;
-			MemWrite8(pc.B.lsb, --S_REG);
-			MemWrite8(pc.B.msb, --S_REG);
-			MemWrite8(u.B.lsb, --S_REG);
-			MemWrite8(u.B.msb, --S_REG);
-			MemWrite8(y.B.lsb, --S_REG);
-			MemWrite8(y.B.msb, --S_REG);
-			MemWrite8(x.B.lsb, --S_REG);
-			MemWrite8(x.B.msb, --S_REG);
-			MemWrite8(dp.B.msb, --S_REG);
-			if (md[NATIVE6309])
-			{
-				MemWrite8((F_REG), --S_REG);
-				MemWrite8((E_REG), --S_REG);
-				Cycles(2);
-			}
-			MemWrite8(B_REG, --S_REG);
-			MemWrite8(A_REG, --S_REG);
-			MemWrite8(getcc(), --S_REG);
-			cc[I] = 1;
-			cc[F] = 1;
-			PC_REG = MemRead16(VFIRQ);
-			Cycles(19);
-			break;
+			Cycles(3);
+		}
 	}
+	CwaiWaiting = 0;
+	cc[I] = 1;
+	cc[F] = 1;
+	PC_REG = MemRead16(VFIRQ);
+	Cycles(10-3);
+	IDEBUG(Call(PC_REG, sPC_REG, sPC_REG));
 
 	if (EmuState.Debugger.IsTracing())
 		EmuState.Debugger.TraceCaptureInterruptExecuting(INT_FIRQ, GetCycles(), HD6309GetState());
@@ -7218,28 +7259,14 @@ void cpu_irq()
 	if (EmuState.Debugger.IsTracing())
 		EmuState.Debugger.TraceCaptureInterruptServicing(INT_IRQ, GetCycles(), HD6309GetState());
 
-	cc[E] = 1;
-	MemWrite8(pc.B.lsb, --S_REG);
-	MemWrite8(pc.B.msb, --S_REG);
-	MemWrite8(u.B.lsb, --S_REG);
-	MemWrite8(u.B.msb, --S_REG);
-	MemWrite8(y.B.lsb, --S_REG);
-	MemWrite8(y.B.msb, --S_REG);
-	MemWrite8(x.B.lsb, --S_REG);
-	MemWrite8(x.B.msb, --S_REG);
-	MemWrite8(dp.B.msb, --S_REG);
-	if (md[NATIVE6309])
-	{
-		MemWrite8((F_REG), --S_REG);
-		MemWrite8((E_REG), --S_REG);
-		Cycles(2);
-	}
-	MemWrite8(B_REG, --S_REG);
-	MemWrite8(A_REG, --S_REG);
-	MemWrite8(getcc(), --S_REG);
+	auto sPC_REG = PC_REG;
+	if (!CwaiWaiting)
+		StackEntireState();
+	CwaiWaiting = 0;
 	PC_REG = MemRead16(VIRQ);
 	cc[I] = 1;
-	Cycles(19);
+	Cycles(19-12);
+	IDEBUG(Call(PC_REG, sPC_REG, sPC_REG));
 
 	if (EmuState.Debugger.IsTracing())
 		EmuState.Debugger.TraceCaptureInterruptExecuting(INT_IRQ, GetCycles(), HD6309GetState());
@@ -7250,29 +7277,15 @@ void cpu_nmi()
 	if (EmuState.Debugger.IsTracing())
 		EmuState.Debugger.TraceCaptureInterruptServicing(INT_NMI, GetCycles(), HD6309GetState());
 
-	cc[E] = 1;
-	MemWrite8(pc.B.lsb, --S_REG);
-	MemWrite8(pc.B.msb, --S_REG);
-	MemWrite8(u.B.lsb, --S_REG);
-	MemWrite8(u.B.msb, --S_REG);
-	MemWrite8(y.B.lsb, --S_REG);
-	MemWrite8(y.B.msb, --S_REG);
-	MemWrite8(x.B.lsb, --S_REG);
-	MemWrite8(x.B.msb, --S_REG);
-	MemWrite8(dp.B.msb, --S_REG);
-	if (md[NATIVE6309])
-	{
-		MemWrite8((F_REG), --S_REG);
-		MemWrite8((E_REG), --S_REG);
-		Cycles(2);
-	}
-	MemWrite8(B_REG, --S_REG);
-	MemWrite8(A_REG, --S_REG);
-	MemWrite8(getcc(), --S_REG);
+	auto sPC_REG = PC_REG;
+	if (!CwaiWaiting)
+		StackEntireState();
+	CwaiWaiting = 0;
 	cc[I] = 1;
 	cc[F] = 1;
 	PC_REG = MemRead16(VNMI);
-	Cycles(19);
+	Cycles(19-12);
+	IDEBUG(Call(PC_REG, sPC_REG, sPC_REG));
 
 	if (EmuState.Debugger.IsTracing())
 		EmuState.Debugger.TraceCaptureInterruptExecuting(INT_NMI, GetCycles(), HD6309GetState());
@@ -7647,6 +7660,7 @@ void HD6309ForcePC(unsigned short NewPC)
 	ClearInterrupts();
 	PC_REG=NewPC;
 	SyncWaiting=0;
+	CwaiWaiting = 0;
 	return;
 }
 

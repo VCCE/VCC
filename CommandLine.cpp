@@ -154,6 +154,15 @@ int GetCmdLineArgs(const char *CmdString)
                 break;
 #endif
 
+            case 'z':
+            {
+                int c = 2;
+                if (*(token + c) == 'd')
+                    ++c,CmdArg.DapLogging = 1;
+                CmdArg.DapEnabled = 1;
+                break;
+            }
+
             // "-d[level]" enables logging console and sets log level
             // level is optional. It defaults to 1 and is forced to be
             // a positive integer 0 to 3.
