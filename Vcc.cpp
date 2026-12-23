@@ -319,6 +319,7 @@ int APIENTRY WinMain(_In_ HINSTANCE hInstance,
 	CloseHandle( hEMUQuit ) ;
 	CloseHandle( hEMUThread ) ;
 	CloseScreen();
+	gGimeGpu.Close();
 	timeEndPeriod(1);
 	UnloadDll();
 	return Msg.wParam;
