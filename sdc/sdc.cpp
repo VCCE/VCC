@@ -1993,6 +1993,9 @@ void SDCSetCurDir(const char* rawbranch)
             start = slash + 1;
         }
     }
+    // Also accept the 11 character FAT form
+    if (trimmed.length() == 11 && trimmed.find_first_of("./") == std::string::npos)
+        trimmed = FixFATPath(trimmed);
     const char* branch = trimmed.c_str();
 
     fs::path cur  = gCurDir;    // current relative directory

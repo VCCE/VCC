@@ -86,6 +86,7 @@ static int TimerCycleCount=0;
 static double MasterTickCounter = 0;
 #endif
 static unsigned int UnxlatedTickCounter = 0;
+static bool sGime87 = false;	// false = 1986 GIME, true = 1987 GIME
 #if !USE_NEWTIMING
 static double NanosThisLine=0;
 #endif
@@ -694,6 +695,17 @@ void SetTimerClockRate(unsigned char rate)
 	RestartInterruptTimer(UnxlatedTickCounter);
 }
 
+void SetGime87(bool gime87)
+{
+	sGime87 = gime87;
+}
+
+// Extra timer counts on top of the stored value: 2 on the 1986 GIME, 1 on the 1987 GIME.
+unsigned int GimeTimerOffset()
+{
+	return sGime87 ? 1 : 2;
+}
+
 //
 // Setup the master time to timer interrupt based on current rate.
 //
@@ -714,7 +726,7 @@ void SetMasterTickCounter(unsigned int timer)
 	// Rate = { 63613.2315, 279.265 };
 	double Rate[2]={NANOSECOND/(TARGETFRAMERATE*LINESPERSCREEN),NANOSECOND/COLORBURST};
 	// Master count contains at least one tick. EJJ 10mar25
-	const unsigned int timerOffset = 1; // 1 = Gime'87, 2 = Gime'86
+	const unsigned int timerOffset = GimeTimerOffset();
 	MasterTickCounter = Rate[TimerClockRate] * (UnxlatedTickCounter + timerOffset);
 #endif
 }

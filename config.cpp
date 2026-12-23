@@ -43,6 +43,8 @@
 #include "mc6821.h"
 #include "Vcc.h"
 #include "tcc1014mmu.h"
+#include "gimex.h"
+#include "coco3.h"
 #include "audio.h"
 #include "pakinterface.h"
 #include "DirectDrawInterface.h"
@@ -129,6 +131,8 @@ struct STRConfig
 	char        	ExtRomFile[MAX_PATH] = { 0 };
 	unsigned char   EnableOverclock = 0;
 	unsigned char	TapeFastLoad = 1;
+	unsigned char	GimeX = 0;		// emulate GIME-X extended GIME
+	unsigned char	GimeRevision = 0;	// 0 = 1986 GIME, 1 = 1987 GIME
 	char			DebugBindAddress[128];
 	char			DebugPort[8];
 };
@@ -395,6 +399,8 @@ unsigned char ReadIniFile()
 	Setting().read("Misc","ExternalBasicImage","",CurrentConfig.ExtRomFile,MAX_PATH);
 
 	CurrentConfig.RamSize = Setting().read("Memory","RamSize",1);
+	CurrentConfig.GimeX = Setting().read("CPU","GimeX",0);
+	CurrentConfig.GimeRevision = Setting().read("CPU","GimeRevision",0) ? 1 : 0;
 
 	// Set up keymap
 	Setting().read("Misc","CustomKeyMapFile","",KeyMapFilePath,MAX_PATH);
@@ -473,6 +479,8 @@ void WriteCPUSettings() {
 	Setting().write("CPU","MaxOverClock", CurrentConfig.MaxOverclock);
 	Setting().write("CPU","BreakEnabled",CurrentConfig.BreakOpcEnabled);
 	Setting().write("Memory","RamSize",CurrentConfig.RamSize);
+	Setting().write("CPU","GimeX",CurrentConfig.GimeX);
+	Setting().write("CPU","GimeRevision",CurrentConfig.GimeRevision);
 	Setting().write("Misc","AutoStart",CurrentConfig.AutoStart);
 	Setting().write("Misc","CartAutoStart",CurrentConfig.CartAutoStart);
 	Setting().write("Misc","UseExtCocoRom",CurrentConfig.UseExtCocoRom);
@@ -597,6 +605,8 @@ void UpdateConfig ()
 	SetSpeedThrottle(CurrentConfig.SpeedThrottle);
 	SetCPUMultiplyer(CurrentConfig.CPUMultiplyer);
 	SetRamSize(CurrentConfig.RamSize);
+	SetGimeXEnabled(CurrentConfig.GimeX != 0);
+	SetGime87(CurrentConfig.GimeRevision != 0);
 	SetCpuType(CurrentConfig.CpuType);
 	SetOverclock(CurrentConfig.EnableOverclock);
 	if (CurrentConfig.BreakOpcEnabled) {
@@ -630,6 +640,7 @@ LRESULT CALLBACK CpuConfig(HWND hDlg, UINT message, WPARAM wParam, LPARAM /*lPar
 {
 	short int Ramchoice[4] = {IDC_128K,IDC_512K,IDC_2M,IDC_8M};
 	short int Cpuchoice[2] = {IDC_6809,IDC_6309};
+	short int Gimechoice[2] = {IDC_GIME86,IDC_GIME87};
 	unsigned char temp;
 	static STRConfig tmpcfg;
 
@@ -657,6 +668,9 @@ LRESULT CALLBACK CpuConfig(HWND hDlg, UINT message, WPARAM wParam, LPARAM /*lPar
 		SendDlgItemMessage(hDlg,IDC_AUTOCART,BM_SETCHECK,tmpcfg.CartAutoStart,0);
 		SendDlgItemMessage(hDlg,IDC_USE_EXTROM,BM_SETCHECK,tmpcfg.UseExtCocoRom,0);
 		SendDlgItemMessage(hDlg,IDC_OVERCLOCK,BM_SETCHECK,tmpcfg.EnableOverclock,0);
+		SendDlgItemMessage(hDlg,IDC_GIMEX,BM_SETCHECK,tmpcfg.GimeX,0);
+		for (temp=0;temp<=1;temp++)
+			SendDlgItemMessage(hDlg,Gimechoice[temp],BM_SETCHECK,(temp==tmpcfg.GimeRevision),0);
 		SetDlgItemText(hDlg,IDC_ROMPATH,tmpcfg.ExtRomFile);
 		break;
 
@@ -687,6 +701,7 @@ LRESULT CALLBACK CpuConfig(HWND hDlg, UINT message, WPARAM wParam, LPARAM /*lPar
 			// TODO: Use lock to avoid race condition instead?
 			if ( (CurrentConfig.RamSize != tmpcfg.RamSize) |
 			     (CurrentConfig.CpuType != tmpcfg.CpuType) |
+			     (CurrentConfig.GimeX != tmpcfg.GimeX) |
 			     (CurrentConfig.UseExtCocoRom != tmpcfg.UseExtCocoRom) |
 				 (strcmp(CurrentConfig.ExtRomFile,tmpcfg.ExtRomFile) != 0)) {
 				EmuState.ResetPending = 2;   // Hard reset
@@ -696,6 +711,9 @@ LRESULT CALLBACK CpuConfig(HWND hDlg, UINT message, WPARAM wParam, LPARAM /*lPar
 			// Commit any CPU modifications
 			CurrentConfig.RamSize         = tmpcfg.RamSize;
 			CurrentConfig.CpuType         = tmpcfg.CpuType;
+			CurrentConfig.GimeX           = tmpcfg.GimeX;
+			CurrentConfig.GimeRevision    = tmpcfg.GimeRevision;
+			SetGime87(CurrentConfig.GimeRevision != 0);
 			CurrentConfig.BreakOpcEnabled = tmpcfg.BreakOpcEnabled;
 			CurrentConfig.CPUMultiplyer   = tmpcfg.CPUMultiplyer;
 			// Set CPU icon in dialog window
@@ -760,6 +778,18 @@ LRESULT CALLBACK CpuConfig(HWND hDlg, UINT message, WPARAM wParam, LPARAM /*lPar
 		case IDC_OVERCLOCK:
 			tmpcfg.EnableOverclock = (unsigned char)
 						SendDlgItemMessage(hDlg,IDC_OVERCLOCK,BM_GETCHECK,0,0);
+			break;
+		case IDC_GIMEX:
+			tmpcfg.GimeX = (unsigned char)
+						SendDlgItemMessage(hDlg,IDC_GIMEX,BM_GETCHECK,0,0);
+			break;
+		case IDC_GIME86:
+		case IDC_GIME87:
+			for (temp=0;temp<=1;temp++) {
+				const bool sel = (LOWORD(wParam) == Gimechoice[temp]);
+				SendDlgItemMessage(hDlg,Gimechoice[temp],BM_SETCHECK,sel,0);
+				if (sel) tmpcfg.GimeRevision = temp;
+			}
 			break;
 		case IDC_BROWSE: {
 				FileDialog dlg;
