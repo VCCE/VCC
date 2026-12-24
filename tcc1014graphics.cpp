@@ -10716,7 +10716,6 @@ void GimeGpu::SetupDisplay()
 	mRightEdge = mLeftEdge + (hr0 ? 640 : 512);
 	mClockHSync = mRightEdge;
 	mLeftDraw = hr0 ? mLeftEdge : (mLeftEdge - 64);
-	mLeftDraw -= 16; // 1 clock
 #endif
 }
 
