@@ -39,6 +39,7 @@ namespace VCC
     //
     void Event::Reset()
     {
+        mBaseClocks += mClocks;
         mClocks = 0;
         mOverclock = 1;
         mClocksPerCycle = DefaultClocksPerCycle;
@@ -82,6 +83,7 @@ namespace VCC
 
         // reset to zero
         mClocks -= now;
+        mBaseClocks += now;
 
         // adjust pending events
         for (auto& e : mEvents)
@@ -195,6 +197,13 @@ namespace VCC
         return mClocks / mResolution;
     }
 
+    //
+    // return the clocks since the start
+    //
+    unsigned long long Event::GetTotalClocks() const
+    {
+        return (mBaseClocks + mClocks) / mResolution;
+    }
 
     //
     // returns consistent clocks regardless of overclocking
