@@ -69,7 +69,7 @@ This file is part of VCC (Virtual Color Computer).
 #define M3635	17
 #define M3029	18
 #define M2827	19
-#define M3726	20
+#define M3736	20
 #define M3130	21
 #define M42 22
 #define M53 23
@@ -171,7 +171,7 @@ static unsigned char NatEmuCycles2726 = 27;
 static unsigned char NatEmuCycles3635 = 36;
 static unsigned char NatEmuCycles3029 = 30;
 static unsigned char NatEmuCycles2827 = 28;
-static unsigned char NatEmuCycles3726 = 37;
+static unsigned char NatEmuCycles3736 = 37;
 static unsigned char NatEmuCycles3130 = 31;
 static unsigned char NatEmuCycles42 = 4;
 static unsigned char NatEmuCycles53 = 5;
@@ -198,7 +198,7 @@ static unsigned char *NatEmuCycles[] =
 	&NatEmuCycles3635,
 	&NatEmuCycles3029,
 	&NatEmuCycles2827,
-	&NatEmuCycles3726,
+	&NatEmuCycles3736,
 	&NatEmuCycles3130,
 	&NatEmuCycles42,
 	&NatEmuCycles53
@@ -321,8 +321,8 @@ void HD6309Init()
 	InsCycles[1][M3029]=29;	
 	InsCycles[0][M2827]=28;	//28-27
 	InsCycles[1][M2827]=27;	
-	InsCycles[0][M3726]=37;	//37-26
-	InsCycles[1][M3726]=26;		
+	InsCycles[0][M3736]=37;	//37-36
+	InsCycles[1][M3736]=36;
 	InsCycles[0][M3130]=31;	//31-30
 	InsCycles[1][M3130]=30;		
 	InsCycles[0][M42]=4;	//4-2
@@ -559,7 +559,7 @@ void LBeq_R()
 	{
 		*spostword=IMMADDRESS(PC_REG);
 		PC_REG+=*spostword;
-		Cycles(1);//CycleCounter+=1;
+		if (!md[NATIVE6309]) Cycles(1);//CycleCounter+=1;
 	}
 	PC_REG+=2;
 	Cycles(5);//CycleCounter+=5;
@@ -577,7 +577,7 @@ void LBhi_R()
 	{
 		*spostword=IMMADDRESS(PC_REG);
 		PC_REG+=*spostword;
-		Cycles(1);//CycleCounter+=1;
+		if (!md[NATIVE6309]) Cycles(1);//CycleCounter+=1;
 	}
 	PC_REG+=2;
 	Cycles(5);//CycleCounter+=5;
@@ -589,7 +589,7 @@ void LBls_R()
 	{
 		*spostword=IMMADDRESS(PC_REG);
 		PC_REG+=*spostword;
-		Cycles(1);//CycleCounter+=1;
+		if (!md[NATIVE6309]) Cycles(1);//CycleCounter+=1;
 	}
 	PC_REG+=2;
 	Cycles(5);//CycleCounter+=5;
@@ -601,10 +601,10 @@ void LBhs_R()
 	{
 		*spostword=IMMADDRESS(PC_REG);
 		PC_REG+=*spostword;
-		Cycles(1);//CycleCounter+=1;
+		if (!md[NATIVE6309]) Cycles(1);//CycleCounter+=1;
 	}
 	PC_REG+=2;
-	Cycles(6);//CycleCounter+=6;
+	Cycles(5);//CycleCounter+=5;
 }
 
 void LBcs_R()
@@ -613,7 +613,7 @@ void LBcs_R()
 	{
 		*spostword=IMMADDRESS(PC_REG);
 		PC_REG+=*spostword;
-		Cycles(1);//CycleCounter+=1;
+		if (!md[NATIVE6309]) Cycles(1);//CycleCounter+=1;
 	}
 	PC_REG+=2;
 	Cycles(5);//CycleCounter+=5;
@@ -625,7 +625,7 @@ void LBne_R()
 	{
 		*spostword=IMMADDRESS(PC_REG);
 		PC_REG+=*spostword;
-		Cycles(1);//CycleCounter+=1;
+		if (!md[NATIVE6309]) Cycles(1);//CycleCounter+=1;
 	}
 	PC_REG+=2;
 	Cycles(5);//CycleCounter+=5;
@@ -637,7 +637,7 @@ void LBvc_R()
 	{
 		*spostword=IMMADDRESS(PC_REG);
 		PC_REG+=*spostword;
-		Cycles(1);//CycleCounter+=1;
+		if (!md[NATIVE6309]) Cycles(1);//CycleCounter+=1;
 	}
 	PC_REG+=2;
 	Cycles(5);//CycleCounter+=5;
@@ -649,7 +649,7 @@ void LBvs_R()
 	{
 		*spostword=IMMADDRESS(PC_REG);
 		PC_REG+=*spostword;
-		Cycles(1);//CycleCounter+=1;
+		if (!md[NATIVE6309]) Cycles(1);//CycleCounter+=1;
 	}
 	PC_REG+=2;
 	Cycles(5);//CycleCounter+=5;
@@ -661,7 +661,7 @@ if (!cc[N])
 	{
 		*spostword=IMMADDRESS(PC_REG);
 		PC_REG+=*spostword;
-		Cycles(1);//CycleCounter+=1;
+		if (!md[NATIVE6309]) Cycles(1);//CycleCounter+=1;
 	}
 	PC_REG+=2;
 	Cycles(5);//CycleCounter+=5;
@@ -673,7 +673,7 @@ if ( cc[N])
 	{
 		*spostword=IMMADDRESS(PC_REG);
 		PC_REG+=*spostword;
-		Cycles(1);//CycleCounter+=1;
+		if (!md[NATIVE6309]) Cycles(1);//CycleCounter+=1;
 	}
 	PC_REG+=2;
 	Cycles(5);//CycleCounter+=5;
@@ -685,7 +685,7 @@ void LBge_R()
 	{
 		*spostword=IMMADDRESS(PC_REG);
 		PC_REG+=*spostword;
-		Cycles(1);//CycleCounter+=1;
+		if (!md[NATIVE6309]) Cycles(1);//CycleCounter+=1;
 	}
 	PC_REG+=2;
 	Cycles(5);//CycleCounter+=5;
@@ -697,7 +697,7 @@ void LBlt_R()
 	{
 		*spostword=IMMADDRESS(PC_REG);
 		PC_REG+=*spostword;
-		Cycles(1);//CycleCounter+=1;
+		if (!md[NATIVE6309]) Cycles(1);//CycleCounter+=1;
 	}
 	PC_REG+=2;
 	Cycles(5);//CycleCounter+=5;
@@ -709,7 +709,7 @@ void LBgt_R()
 	{
 		*spostword=IMMADDRESS(PC_REG);
 		PC_REG+=*spostword;
-		Cycles(1);//CycleCounter+=1;
+		if (!md[NATIVE6309]) Cycles(1);//CycleCounter+=1;
 	}
 	PC_REG+=2;
 	Cycles(5);//CycleCounter+=5;
@@ -721,7 +721,7 @@ void LBle_R()
 	{
 		*spostword=IMMADDRESS(PC_REG);
 		PC_REG+=*spostword;
-		Cycles(1);//CycleCounter+=1;
+		if (!md[NATIVE6309]) Cycles(1);//CycleCounter+=1;
 	}
 	PC_REG+=2;
 	Cycles(5);//CycleCounter+=5;
@@ -1576,7 +1576,7 @@ void Ldw_M()
 	cc[N] = NTEST16(W_REG);
 	cc[V] = 0;
 	PC_REG+=2;
-	Cycles(NatEmuCycles54);//CycleCounter+=NatEmuCycles54;
+	Cycles(4);//CycleCounter+=4;
 }
 
 void Eord_M()
@@ -1645,7 +1645,7 @@ void Ldy_M()
 	cc[N] = NTEST16(Y_REG);
 	cc[V] = 0;
 	PC_REG+=2;
-	Cycles(NatEmuCycles54);//CycleCounter+=NatEmuCycles54;
+	Cycles(4);//CycleCounter+=4;
 }
 
 void Subw_D()
@@ -2740,7 +2740,7 @@ void Decf_I()
 	cc[Z] = ZTEST(F_REG);
 	cc[N] = NTEST8(F_REG);
 	cc[V] = F_REG==0x7F;
-	Cycles(NatEmuCycles21);//CycleCounter+=NatEmuCycles21;
+	Cycles(NatEmuCycles32);//CycleCounter+=NatEmuCycles32;
 }
 
 void Incf_I()
@@ -3049,7 +3049,7 @@ void Divd_D()
 		cc[V] = 0;
 	}
 	cc[C] = B_REG & 1;
-	Cycles(27);//CycleCounter+=27;
+	Cycles(NatEmuCycles2726);//CycleCounter+=NatEmuCycles2726;
 }
 
 void Divq_D()
@@ -3241,7 +3241,7 @@ void Divq_X()
     cc[N] = 0;
     cc[Z] = 0;
     cc[C] = 0;
-    Cycles(NatEmuCycles3635 - 21);//CycleCounter+=NatEmuCycles3635 - 21;
+    Cycles(36 - 21);//CycleCounter+=36 - 21;
     return;
   }
 
@@ -3259,7 +3259,7 @@ void Divq_X()
     cc[V] = 0;
   }
   cc[C] = B_REG & 1;
-  Cycles(NatEmuCycles3635);//CycleCounter+=NatEmuCycles3635;
+  Cycles(36);//CycleCounter+=36;
 }
 
 void Muld_X()
@@ -3395,7 +3395,7 @@ void Divd_E()
     cc[V] = 0;
   }
   cc[C] = B_REG & 1;
-  Cycles(25);//CycleCounter+=25;
+  Cycles(NatEmuCycles2827);//CycleCounter+=NatEmuCycles2827;
 }
 
 void Divq_E()
@@ -3419,7 +3419,7 @@ void Divq_E()
     cc[N] = 0;
     cc[Z] = 0;
     cc[C] = 0;
-    Cycles(NatEmuCycles3635 - 21);//CycleCounter+=NatEmuCycles3635 - 21;
+    Cycles(NatEmuCycles3736 - 21);//CycleCounter+=NatEmuCycles3736 - 21;
     return;
   }
 
@@ -3437,7 +3437,7 @@ void Divq_E()
     cc[V] = 0;
   }
   cc[C] = B_REG & 1;
-  Cycles(NatEmuCycles3635);//CycleCounter+=NatEmuCycles3635;
+  Cycles(NatEmuCycles3736);//CycleCounter+=NatEmuCycles3736;
 }
 
 void Muld_E()
@@ -4223,7 +4223,7 @@ void Rts_I()
 	auto oPC_REG = PC_REG;
 	pc.B.msb=MemRead8(S_REG++);
 	pc.B.lsb=MemRead8(S_REG++);
-	Cycles(NatEmuCycles51);//CycleCounter+=NatEmuCycles51;
+	Cycles(NatEmuCycles54);//CycleCounter+=NatEmuCycles54;
 	IDEBUG(Return(PC_REG, oPC_REG));
 }
 
@@ -4573,7 +4573,7 @@ void Oim_X()
 	cc[N] = NTEST8(postbyte);
 	cc[Z] = ZTEST(postbyte);
 	cc[V] = 0;
-	Cycles(6);//CycleCounter+=6;
+	Cycles(7);//CycleCounter+=7;
 }
 
 void Aim_X()
@@ -4585,7 +4585,7 @@ void Aim_X()
 	cc[N] = NTEST8(postbyte);
 	cc[Z] = ZTEST(postbyte);
 	cc[V] = 0;
-	Cycles(6);//CycleCounter+=6;
+	Cycles(7);//CycleCounter+=7;
 }
 
 void Com_X()
@@ -6151,7 +6151,7 @@ void Addd_E()
 	cc[Z] = ZTEST(D_REG);
 	cc[N] = NTEST16(D_REG);
 	PC_REG+=2;
-	Cycles(NatEmuCycles76);//CycleCounter+=NatEmuCycles76;
+	Cycles(NatEmuCycles75);//CycleCounter+=NatEmuCycles75;
 }
 
 void Andb_E()

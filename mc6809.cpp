@@ -2929,7 +2929,7 @@ void P2_Opcode()
 			Cycles(1);//CycleCounter+=1;
 		}
 		pc.Reg+=2;
-		Cycles(6);//CycleCounter+=6;
+		Cycles(5);//CycleCounter+=5;
 		break;
 
 	case LBCS_R: //1025
@@ -3088,7 +3088,7 @@ void P2_Opcode()
 		cc[N]= NTEST16(y.Reg);
 		cc[V]= false;
 		pc.Reg+=2;
-		Cycles(5);//CycleCounter+=5;
+		Cycles(4);//CycleCounter+=4;
 		break;
 
 	case CMPD_D: //1093
