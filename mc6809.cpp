@@ -26,6 +26,7 @@ This file is part of VCC (Virtual Color Computer).
 #include "Disassembler.h"
 #include "Event.h"
 #include "IDebug.h"
+#include "coco3.h"
 
 //Global variables for CPU Emulation-----------------------
 
