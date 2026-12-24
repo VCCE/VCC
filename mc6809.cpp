@@ -95,8 +95,10 @@ static void cpu_firq();
 static void cpu_irq();
 static void cpu_nmi();
 static void Do_Opcode(int);
-static void P2_Opcode();
-static void P3_Opcode();
+static void P2_Opcode(int);
+static void P3_Opcode(int);
+static void Undocumented(unsigned char);
+static void UndocumentedPrefixed(unsigned char, bool, int);
 
 #include "CpuCommon.h"
 
@@ -495,8 +497,9 @@ void Do_Opcode(int CycleFor)
 {
 	static unsigned char msn,lsn; //Most signifcant, least significant nibbles
 	auto currentCycleCounter = GetCycles();
+	const unsigned char opcode = MemRead8(pc.Reg++);
 
-	switch (MemRead8(pc.Reg++)) {
+	switch (opcode) {
 
 	case NEG_D: //0
 		temp16=(dp.Reg |MemRead8(pc.Reg++));
@@ -624,11 +627,11 @@ void Do_Opcode(int CycleFor)
 		break;
 
 	case Page2: //10
-		P2_Opcode();
+		P2_Opcode(CycleFor);
 		break;
 
 	case Page3: //11
-		P3_Opcode();
+		P3_Opcode(CycleFor);
 		break;
 
 	case NOP_I: //12
@@ -647,7 +650,7 @@ void Do_Opcode(int CycleFor)
 			EmuState.Debugger.Halt();
 			PC_REG -= 1;
 		} else {
-			Cycles(2);//CycleCounter+=2;
+			Undocumented(opcode);
 		}
 		break;
 
@@ -691,6 +694,7 @@ void Do_Opcode(int CycleFor)
 		A_REG= temp16 & 0xFF;
 		cc[N]= NTEST8(A_REG);
 		cc[Z]= ZTEST(A_REG);
+		cc[V]= cc[C] != cc[N];	// not cleared, as the datasheet says
 		Cycles(2);//CycleCounter+=2;
 		break;
 
@@ -1166,10 +1170,6 @@ void Do_Opcode(int CycleFor)
 		cc[C]= B_REG >0x7F;
 		cc[Z]= ZTEST(D_REG);
 		Cycles(11);//CycleCounter+=11;
-		break;
-
-	case RESET:	//Undocumented
-		MC6809Reset();
 		break;
 
 	case SWI1_I: //3F
@@ -2873,15 +2873,17 @@ void Do_Opcode(int CycleFor)
 		break;
 
 	default:
+		Undocumented(opcode);
 		break;
 	}//End Switch
 
 } // Do_Opcode ENDS
 
 
-void P2_Opcode()
+void P2_Opcode(int CycleFor)
 {
-	switch (MemRead8(pc.Reg++)) {
+	const unsigned char opcode = MemRead8(pc.Reg++);
+	switch (opcode) {
 
 	case LBEQ_R: //1027
 		if (cc[Z])
@@ -3267,20 +3269,21 @@ void P2_Opcode()
 		break;
 
 	default:
+		UndocumentedPrefixed(opcode, false, CycleFor);
 		break;
 	}
 } // P2_Opcode ends
 
-void P3_Opcode()
+void P3_Opcode(int CycleFor)
 {
-
-	switch (MemRead8(pc.Reg++)) {
+	const unsigned char opcode = MemRead8(pc.Reg++);
+	switch (opcode) {
 
 	case BREAK: //113E
 		if (EmuState.Debugger.Break_Enabled()) {
 			EmuState.Debugger.Halt();
 		} else {
-			Cycles(4);//CycleCounter+=4;
+			UndocumentedPrefixed(opcode, true, CycleFor);
 		}
 		break;
 
@@ -3387,10 +3390,286 @@ void P3_Opcode()
 		break;
 
 	default:
+		UndocumentedPrefixed(opcode, true, CycleFor);
 		break;
 	}
 
 } // P3_Opcode ends
+
+// What the 6809 does with the opcodes Motorola doesn't list, as measured on
+// real chips: "Undocumented 6809 Behaviours" in the wiki of
+// github.com/hoglet67/6809Decoder, partly from a document by David Flamand.
+//
+// Not done: after an unprefixed store immediate ($87, $8F, $C7, $CF) the flags
+// depend on the instruction before it. They are set here as after most.
+
+static void StackAllAndJump(unsigned short vector)
+{
+	// Like SWI, but E, F and I stay as they are, also in the saved CC.
+	MemWrite8( pc.B.lsb,--s.Reg);
+	MemWrite8( pc.B.msb,--s.Reg);
+	MemWrite8( u.B.lsb,--s.Reg);
+	MemWrite8( u.B.msb,--s.Reg);
+	MemWrite8( y.B.lsb,--s.Reg);
+	MemWrite8( y.B.msb,--s.Reg);
+	MemWrite8( x.B.lsb,--s.Reg);
+	MemWrite8( x.B.msb,--s.Reg);
+	MemWrite8( dp.B.msb,--s.Reg);
+	MemWrite8(B_REG,--s.Reg);
+	MemWrite8(A_REG,--s.Reg);
+	MemWrite8(get_cc_flags(),--s.Reg);
+	pc.Reg=MemRead16(vector);
+	Cycles(19);
+}
+
+static void StoreImmediateFlags()
+{
+	cc[N]= true;
+	cc[Z]= false;
+	cc[V]= false;
+}
+
+// STX, STY, STU and STS #: the low byte of the register goes to the second
+// byte of the operand, the high byte nowhere.
+static void StoreImmediate16(unsigned char lsb)
+{
+	MemWrite8(lsb,pc.Reg+1);
+	pc.Reg+=2;
+	StoreImmediateFlags();
+	Cycles(3);
+}
+
+// ADDD that only sets the flags.
+static void AddFlagsOnly(unsigned short reg, unsigned short operand)
+{
+	temp32= reg + operand;
+	cc[C]= (temp32 & 0x10000)>>16;
+	cc[V]= OTEST16(cc[C],temp32,operand,reg);
+	temp16= temp32 & 0xFFFF;
+	cc[Z]= ZTEST(temp16);
+	cc[N]= NTEST16(temp16);
+}
+
+static unsigned short DirectAddress()
+{
+	return dp.Reg | MemRead8(pc.Reg++);
+}
+
+static unsigned short IndexedAddress()
+{
+	return CalculateEA(MemRead8(pc.Reg++));
+}
+
+static unsigned short ExtendedAddress()
+{
+	const unsigned short address = MemRead16(pc.Reg);
+	pc.Reg+=2;
+	return address;
+}
+
+// NEG, COM or NEG, LSR and DEC in columns 1, 2, 5 and B, and in column E CLRA
+// and CLRB that leave C alone.
+static unsigned char UndocumentedModify(unsigned char column, unsigned char value)
+{
+	unsigned char result;
+	if (column == 0x0E)
+	{
+		result = 0;
+		cc[V] = false;
+	}
+	else if (column == 0x05)	// LSR
+	{
+		result = value >> 1;
+		cc[C] = value & 1;
+	}
+	else if (column == 0x0B)	// DEC, with a borrow in C
+	{
+		result = value - 1;
+		cc[C] = value != 0;
+		cc[V] = value == 0x80;
+	}
+	else if (column == 0x02 && cc[C])	// COM
+	{
+		result = 0xFF - value;
+		cc[C] = true;
+		cc[V] = false;
+	}
+	else	// NEG
+	{
+		result = 0 - value;
+		cc[C] = value != 0;
+		cc[V] = value == 0x80;
+	}
+	cc[Z] = ZTEST(result);
+	cc[N] = NTEST8(result);
+	return result;
+}
+
+static void Undocumented(unsigned char opcode)
+{
+	const unsigned char column = opcode & 0x0F;
+	unsigned short address;
+
+	switch (opcode >> 4)
+	{
+	case 0x0:
+		address = DirectAddress();
+		MemWrite8(UndocumentedModify(column, MemRead8(address)), address);
+		Cycles(6);
+		return;
+
+	case 0x4:
+		A_REG = UndocumentedModify(column, A_REG);
+		Cycles(2);
+		return;
+
+	case 0x5:
+		B_REG = UndocumentedModify(column, B_REG);
+		Cycles(2);
+		return;
+
+	case 0x6:
+		address = IndexedAddress();
+		MemWrite8(UndocumentedModify(column, MemRead8(address)), address);
+		Cycles(6);
+		return;
+
+	case 0x7:
+		address = ExtendedAddress();
+		MemWrite8(UndocumentedModify(column, MemRead8(address)), address);
+		Cycles(7);
+		return;
+	}
+
+	switch (opcode)
+	{
+	case 0x14:	// Halt and catch fire: only a reset ends it. A SYNC with
+	case 0x15:	// everything masked, over and over.
+	case 0xCD:
+		cc[I]=true;
+		cc[F]=true;
+		pc.Reg--;
+		SyncWaiting=1;
+		Cycles(2);
+		break;
+
+	case 0x18:	// Shuffles the flags, by way of the next byte
+	{
+		const unsigned char next = MemRead8(pc.Reg);
+		const unsigned char both = get_cc_flags() & next;
+		set_cc_flags(((both & 0x7E) << 1) | ((both & 0x05) ? 2 : 0));
+		Cycles(3);
+		break;
+	}
+
+	case 0x38:	// ANDCC, a cycle longer
+		set_cc_flags(get_cc_flags() & MemRead8(pc.Reg++));
+		Cycles(4);
+		break;
+
+	case 0x3E:	// SWI by way of the reset vector
+		StackAllAndJump(VRESET);
+		break;
+
+	case 0x87:	// STA and STB #, which store nothing
+	case 0xC7:
+		pc.Reg++;
+		StoreImmediateFlags();
+		Cycles(2);
+		break;
+
+	case 0x8F:
+		StoreImmediate16(x.B.lsb);
+		break;
+
+	case 0xCF:
+		StoreImmediate16(u.B.lsb);
+		break;
+
+	default:	// 1B, a NOP
+		Cycles(2);
+		break;
+	}
+}
+
+// After a $10 or $11 the opcodes that aren't listed there work as without it, a
+// cycle longer, but for these.
+static void UndocumentedPrefixed(unsigned char opcode, bool page3, int CycleFor)
+{
+	Cycles(1);
+	switch (opcode)
+	{
+	case Page2:
+	case Page3:
+		// Any more prefixes only take a cycle. A program can run into memory
+		// full of them, so this doesn't call itself for each.
+		while (true)
+		{
+			const unsigned char next = MemRead8(pc.Reg);
+			if (next != Page2 && next != Page3)
+				break;
+			pc.Reg++;
+			Cycles(1);
+		}
+		if (page3)
+			P3_Opcode(CycleFor);
+		else
+			P2_Opcode(CycleFor);
+		break;
+
+	case 0x3E:
+		StackAllAndJump(page3 ? VFIRQ : VSWI2);
+		break;
+
+	case 0xC3:	// ADDD, or ADD to U with its high byte all ones
+	case 0xD3:
+	case 0xE3:
+	case 0xF3:
+	{
+		unsigned short address = pc.Reg;
+		int cycles = 6;
+		if (opcode == 0xC3)
+		{
+			pc.Reg+=2;
+			cycles = 4;
+		}
+		else if (opcode == 0xD3)
+			address = DirectAddress();
+		else if (opcode == 0xE3)
+			address = IndexedAddress();
+		else
+		{
+			address = ExtendedAddress();
+			cycles = 7;
+		}
+		AddFlagsOnly(page3 ? (unsigned short)(u.Reg | 0xFF00) : D_REG, MemRead16(address));
+		Cycles(cycles);
+		break;
+	}
+
+	case 0x8F:
+		StoreImmediate16(page3 ? x.B.lsb : y.B.lsb);
+		break;
+
+	case 0xCF:
+		StoreImmediate16(page3 ? u.B.lsb : s.B.lsb);
+		break;
+
+	case 0x20:	// LBRA
+		if (!page3)
+		{
+			const unsigned short offset = MemRead16(pc.Reg);
+			pc.Reg+=2+offset;
+			Cycles(5);
+			break;
+		}
+		// fall through
+	default:
+		pc.Reg--;
+		Do_Opcode(CycleFor);
+		break;
+	}
+}
 
 void cpu_firq()
 {
