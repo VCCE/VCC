@@ -490,6 +490,14 @@ int MC6809Exec(int CycleFor)
 } // End MC6809Exec
 
 
+// CLR reads the byte first, which only matters to a device.
+static void ClearByte(unsigned short address)
+{
+	if (address >= 0xFF00)
+		MemRead8(address);
+	MemWrite8(0,address);
+}
+
 // Execute an instruction
 void Do_Opcode(int CycleFor)
 {
@@ -615,7 +623,7 @@ void Do_Opcode(int CycleFor)
 		break;
 
 	case CLR_D: //F
-		MemWrite8(0,(dp.Reg |MemRead8(pc.Reg++)));
+		ClearByte(dp.Reg |MemRead8(pc.Reg++));
 		cc[Z]=true;
 		cc[N]=false;
 		cc[V] = false;
@@ -1501,7 +1509,7 @@ void Do_Opcode(int CycleFor)
 		break;
 
 	case CLR_X: //6F
-		MemWrite8(0,CalculateEA(MemRead8(pc.Reg++)));
+		ClearByte(CalculateEA(MemRead8(pc.Reg++)));
 		cc[C]= false;
 		cc[N]= false;
 		cc[V]= false;
@@ -1638,7 +1646,7 @@ void Do_Opcode(int CycleFor)
 		break;
 
 	case CLR_E: //7F
-		MemWrite8(0,MemRead16(pc.Reg));
+		ClearByte(MemRead16(pc.Reg));
 		cc[C]= false;
 		cc[N]= false;
 		cc[V]= false;
