@@ -332,13 +332,37 @@ unsigned char SafeGimeRead(unsigned char port)
 	return GimeRegisters[port];
 }
 
+// What the CPU had on the data bus in the cycle before it reads this register:
+// the bits that nothing drives keep it. With ,R and n,R of 8 bits the 6809 looks
+// at the next opcode there (Craig Allsop's MMU1). In the other modes it is a
+// dead cycle, which reads $FFFF (Luc Dion's GIMESCOR). The 6309 is assumed to do
+// the same. Not covered: the second byte of a 16 bit read, before which the
+// first was on the bus.
+static unsigned char LastBusByte(unsigned char port)
+{
+	const unsigned short pc = CPUGetState().PC;
+	auto code = [pc](int at) -> unsigned char
+	{
+		const unsigned short address = pc + at;
+		return address < 0xFF00 ? MemRead8(address) : 0;
+	};
+	auto indexed = [](unsigned char opcode)
+	{
+		const int row = opcode >> 4;
+		return row == 6 || row == 0xA || row == 0xE;
+	};
+	// PC is past the instruction, or on the address of an extended one.
+	const bool extended = code(-2) == 0xFF && code(-1) == port;
+	const bool noOffset = indexed(code(-2)) && (code(-1) & 0x9F) == 0x84;
+	const bool offset8 = indexed(code(-3)) && (code(-2) & 0x9F) == 0x88;
+	if (!extended && (noOffset || offset8))
+		return code(0);
+	return MemRead8(0xFFFF);
+}
+
 unsigned char GimeRead(unsigned char port)
 {
-	auto lastBus = []()
-	{
-		auto cpuState = CPUGetState();
-		return cpuState.PC < 0xFF00 ? MemRead8(cpuState.PC) : 0;
-	};
+	auto lastBus = [port]() { return LastBusByte(port); };
 
 	// iobus sets port range 0x90 to 0xBF
 	auto data = 0;
