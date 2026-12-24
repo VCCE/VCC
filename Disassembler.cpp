@@ -920,12 +920,10 @@ void KillHaltpoints()
 {
 	auto it = mHaltpoints.begin();
     while (it != mHaltpoints.end()) {
-        int realaddr = it->first;
         Haltpoint hp = it->second;
         ApplyHaltPoint(hp,false);
         HiliteLine(hp.lpos,0,0);
-        mHaltpoints.erase(realaddr);
-        it++;
+        it = mHaltpoints.erase(it);
     }
     UnHilitePC();
     RefreshHPlist();

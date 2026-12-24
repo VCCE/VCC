@@ -274,7 +274,9 @@ namespace VCC
 					BlinkPhase = 0;
 				}
 
-				while (!gGimeGpu.FrameFinished())
+				// A breakpoint stops the CPU inside the frame, which then never
+				// finishes by itself.
+				while (!gGimeGpu.FrameFinished() && !EmuState.Debugger.IsHalted())
 				{
 					CPUExec(2); // TODO: remove arg, just loop 
 					if (gEmuCommand.Size())
