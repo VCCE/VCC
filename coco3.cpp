@@ -700,6 +700,11 @@ void SetGime87(bool gime87)
 	sGime87 = gime87;
 }
 
+bool IsGime87()
+{
+	return sGime87;
+}
+
 // Extra timer counts on top of the stored value: 2 on the 1986 GIME, 1 on the 1987 GIME.
 unsigned int GimeTimerOffset()
 {
