@@ -93,6 +93,12 @@ namespace VCC
         Clocks GetClocks() const;
 
         //
+        // return the clocks since the start, not affected by rebase or reset
+        // (64 bits, as 32 would wrap every few seconds)
+        //
+        unsigned long long GetTotalClocks() const;
+
+        //
         // return the number of events queued
         //
         size_t GetSize() const;
@@ -144,6 +150,7 @@ namespace VCC
         
         EventsVector mEvents;                   // events list
         InternalClocks mClocks;                 // current clock position
+        unsigned long long mBaseClocks = 0;     // clocks before the last rebase or reset
         InternalClocks mClocksPerCycleWithOC;   // clocks per cycle including overclock
         InternalClocks mClocksPerCycle;         // clocks per cycle
         InternalClocks mReqClocksPerCycle;      // next clocks per cycle

@@ -263,9 +263,9 @@ private:
 
 	static auto constexpr CLK_HSYNC = 80;
 	static auto constexpr CLK_LINE = 912;
-	static auto constexpr CLK_TIMER_IRQ_ISSUE_DELAY = 16; // 3.3
+	static auto constexpr CLK_TIMER_IRQ_ISSUE_DELAY = 0; // 3.3, the cpu adds its own delay
 	static auto constexpr CLK_TIMER_IRQ_RESET_DELAY = 8; // 3.4
-	static auto constexpr CLK_TIMER_DECR_DELAY = 912 - 16;
+	static auto constexpr CLK_TIMER_DECR_DELAY = 912;
 	static auto constexpr CLK_VSYNC_RISE = CLK_LINE * VSYNC_RISE;
 
 	using UpdateVector = Vector<Pair<VCC::Event::Clocks, UpdateFunction>>;

@@ -37,14 +37,60 @@ static inline bool IRQ() { return InterruptLatch & Bit(INT_IRQ) ? true : false; 
 static inline bool NMI() { return InterruptLatch & Bit(INT_NMI) ? true : false; }
 
 //
+// The cpu sees an interrupt line some time after it is asserted, INTERRUPT_DELAY
+// clocks (of 14.318 MHz). No event is queued for it: the time of the edge is kept
+// and compared when the lines are latched, only while a line is waiting.
+//
+static constexpr unsigned int INTERRUPT_DELAY = 16;
+static unsigned long long InterruptEdge[IS_MAX][INT_NMI + 1];	// when asserted
+static unsigned char InterruptWaiting[IS_MAX];	// asserted, not seen by the cpu yet
+static bool AnyInterruptWaiting = false;
+
+static inline void AssertInterruptLine(InterruptSource src, Interrupt interrupt)
+{
+	if (InterruptLine[src] & Bit(interrupt))
+		return;
+	InterruptLine[src] |= Bit(interrupt);
+	InterruptWaiting[src] |= Bit(interrupt);
+	InterruptEdge[src][interrupt] = VCC::gEvents.GetTotalClocks();
+	AnyInterruptWaiting = true;
+}
+
+static inline void DeassertInterruptLine(InterruptSource src, Interrupt interrupt)
+{
+	InterruptLine[src] &= BitMask(interrupt);
+	InterruptWaiting[src] &= BitMask(interrupt);
+}
+
+static void UpdateWaitingInterrupts()
+{
+	const auto now = VCC::gEvents.GetTotalClocks();
+	AnyInterruptWaiting = false;
+	for (int is = 0; is < IS_MAX; ++is)
+	{
+		for (int i = INT_IRQ; i <= INT_NMI; ++i)
+		{
+			const auto interrupt = static_cast<Interrupt>(i);
+			if ((InterruptWaiting[is] & Bit(interrupt)) && now > InterruptEdge[is][i] + INTERRUPT_DELAY)
+				InterruptWaiting[is] &= BitMask(interrupt);
+		}
+		if (InterruptWaiting[is])
+			AnyInterruptWaiting = true;
+	}
+}
+
+//
 // Latch the interrupt lines
 // This done per instruction top of state A (see figure 15, 6809 spec) and also waiting in SYNC
 //
 static inline void LatchInterrupts()
 {
+	if (AnyInterruptWaiting)
+		UpdateWaitingInterrupts();
+
 	uint8_t OR = 0;
 	for (int is = 0; is < IS_MAX; ++is)
-		OR |= InterruptLine[is];
+		OR |= InterruptLine[is] & ~InterruptWaiting[is];
 
 	// clock next input
 	InterruptLatch = OR;
@@ -55,7 +101,7 @@ static inline void LatchInterrupts()
 //
 static inline void ClearNMI()
 {
-	InterruptLine[IS_NMI] &= BitMask(INT_NMI);
+	DeassertInterruptLine(IS_NMI, INT_NMI);
 	LatchInterrupts();
 }
 
@@ -65,7 +111,7 @@ static inline void ClearNMI()
 static inline void ClearInterrupts()
 {
 	for (int is = 0; is < IS_MAX; ++is)
-		InterruptLine[is] = 0;
+		InterruptLine[is] = InterruptWaiting[is] = 0;
 	InterruptLatch = 0;
 }
 
