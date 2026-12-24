@@ -42,9 +42,21 @@ static inline bool NMI() { return InterruptLatch & Bit(INT_NMI) ? true : false; 
 // and compared when the lines are latched, only while a line is waiting.
 //
 static constexpr unsigned int INTERRUPT_DELAY = 16;
-static unsigned long long InterruptEdge[IS_MAX][INT_NMI + 1];	// when asserted
+static unsigned long long InterruptDue[IS_MAX][INT_NMI + 1];	// when asserted, and the delay
 static unsigned char InterruptWaiting[IS_MAX];	// asserted, not seen by the cpu yet
 static bool AnyInterruptWaiting = false;
+
+//
+// Horizontal sync falls close to a cpu cycle. At 1.79 MHz a 1986 GIME's comes just
+// in time to be seen a cycle sooner than a 1987's (measured, Luc Dion's GIMESCOR).
+//
+static inline unsigned int InterruptDelay(InterruptSource src)
+{
+	const bool gime86 = GimeTimerOffset() == 2;
+	if (src == IS_PIA0_HSYNC && gime86 && EmuState.DoubleSpeedFlag)
+		return INTERRUPT_DELAY - 8;
+	return INTERRUPT_DELAY;
+}
 
 static inline void AssertInterruptLine(InterruptSource src, Interrupt interrupt)
 {
@@ -52,7 +64,7 @@ static inline void AssertInterruptLine(InterruptSource src, Interrupt interrupt)
 		return;
 	InterruptLine[src] |= Bit(interrupt);
 	InterruptWaiting[src] |= Bit(interrupt);
-	InterruptEdge[src][interrupt] = VCC::gEvents.GetTotalClocks();
+	InterruptDue[src][interrupt] = VCC::gEvents.GetTotalClocks() + InterruptDelay(src);
 	AnyInterruptWaiting = true;
 }
 
@@ -71,7 +83,7 @@ static void UpdateWaitingInterrupts()
 		for (int i = INT_IRQ; i <= INT_NMI; ++i)
 		{
 			const auto interrupt = static_cast<Interrupt>(i);
-			if ((InterruptWaiting[is] & Bit(interrupt)) && now > InterruptEdge[is][i] + INTERRUPT_DELAY)
+			if ((InterruptWaiting[is] & Bit(interrupt)) && now > InterruptDue[is][i])
 				InterruptWaiting[is] &= BitMask(interrupt);
 		}
 		if (InterruptWaiting[is])

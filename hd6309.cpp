@@ -30,6 +30,7 @@ This file is part of VCC (Virtual Color Computer).
 #include "Disassembler.h"
 #include "Event.h"
 #include "DebugMgr.h"
+#include "coco3.h"
 
 #if defined(_WIN64)
 #define MSABI 
