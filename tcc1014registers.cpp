@@ -221,13 +221,14 @@ void GimeWrite(unsigned char port,unsigned char data)
 
 	case 0x92:
 		log("IRQ: %02X", data);
-		if (!data) GimeClearIrq(); // 3.3,3.8
+		// Only a read clears the flags. CLR reads first, but the 6309 core's doesn't.
+		if (!data && EmuState.CpuType == 1) GimeClearIrq(); // 3.3,3.8
 		ifZeroTimerInterrupt();
 		break;
 
 	case 0x93:
 		log("FIRQ: %02X", data);
-		if (!data) GimeClearFirq(); // as above
+		if (!data && EmuState.CpuType == 1) GimeClearFirq(); // as above
 		ifZeroTimerInterrupt();
 		break;
 
