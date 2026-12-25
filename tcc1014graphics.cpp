@@ -10877,6 +10877,15 @@ unsigned char GimeGpu::SetMonitorType(unsigned char Type)
 		MonType = Type & 1;
 		for (auto PalNum = 0;PalNum < 16;PalNum++)
 			UpdatePaletteEntry((unsigned char)PalNum);
+
+		// the border is looked up in the same colors
+		auto updateBorder = [=]()
+		{
+			BoarderColor16 = PaletteLookup16[MonType][CC3BoarderColor & 63];
+			BoarderColor32 = PaletteLookup32[MonType][CC3BoarderColor & 63];
+		};
+		if (mImmediate) updateBorder();
+		else PushLineUpdate(updateBorder);
 	}
 #else
 	unsigned char PalNum = 0;
