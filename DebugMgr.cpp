@@ -131,6 +131,7 @@ namespace VCC
             mBreakpoints.clear();
             mStopAt = mStopAt2 = naddress;
             mStop = mStopAtStart = mStopCall = false;
+            if (mEntry != naddress) SetSpeedThrottle(1); // never got there
             if (gDebugSession == this) gDebugSession = nullptr;
             QEMU(
                 gEmuOnReset.Clear();
