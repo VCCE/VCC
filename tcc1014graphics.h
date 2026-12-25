@@ -69,7 +69,8 @@ struct GimeGpu
 	unsigned char HorzOffsetReg = 0;
 	unsigned char Hoffset = 0;
 	unsigned char NewHoffset = 0;
-	unsigned short TagY = 0;
+	unsigned int RowAddress = 0;	// video memory address of the row being drawn
+	unsigned int RowLine = 0;		// line within that row
 	unsigned char VertScroll = 0;
 	unsigned char UnderlineRow = 0;
 	unsigned int BoarderColor32 = 0;
@@ -106,20 +107,66 @@ struct GimeGpu
 	int Pmode4MonType() const;
 	void TogBlinkState();
 
-	unsigned int GetRowLine(int y)
+	// Bytes from one row to the next. With HVEN set it is 256 whatever the
+	// row holds, attributes included (checked on a real CoCo 3).
+	unsigned int RowPitch() const
 	{
-		auto vScroll = CompatMode == 0 ? VertScroll : 0;
-		auto rowLine = (y + vScroll) % LinesperRow;
-		return rowLine;
+		return (HorzOffsetReg & 128) ? 256 : VPitch * ExtendedText;
 	}
 
-	unsigned int GetAddressStart(int y)
+	// The GIME walks through video memory row by row: after the last line
+	// of a row it moves on by the pitch of the moment. So a change of mode
+	// or row height part way down only affects the rows after it, and the
+	// vertical scroll is read once, at the top of the picture. Checked
+	// against a real CoCo 3 with ROWTEST.
+	void BeginPicture()
 	{
-		auto vScroll = CompatMode == 0 ? VertScroll : 0;
-		auto row = (y + vScroll) / LinesperRow;
-		if ((CC3Vmode & 7) == 7) row = 0;
-		return StartofVidram + (row * VPitch * ExtendedText);
+		StartofVidram = NewStartofVidram;
+		const unsigned int scroll = CompatMode == 0 ? VertScroll : 0;
+		RowLine = scroll % LinesperRow;
+		RowAddress = StartofVidram;
+		if ((CC3Vmode & 7) != 7)	// one row, repeated down the screen
+			RowAddress += (scroll / LinesperRow) * RowPitch();
 	}
+
+	// The GIME counts lines in four bits, and a row ends when the next count
+	// has the bits that the row height asks for. So a new height in the middle
+	// of a row can come too late for that row to end where it would have.
+	bool RowEnds(unsigned int count) const
+	{
+		if (CompatMode)
+			return count >= LinesperRow;
+		switch (CC3Vmode & 7)
+		{
+		case 0: return true;
+		case 1: return (count & 1) != 0;
+		case 2: return (count & 2) != 0;
+		case 3: return (count & 8) != 0;
+		case 4: return (count & 9) == 9;
+		case 5: return (count & 10) == 10;
+		case 6: return (count & 11) == 11;
+		default: return count == 16;
+		}
+	}
+
+	void NextPictureLine()
+	{
+		if (!RowEnds(++RowLine))
+		{
+			RowLine &= 15;
+			return;
+		}
+		RowLine = 0;
+		if ((CC3Vmode & 7) != 7)
+			RowAddress += RowPitch();
+	}
+
+	// Moves on to the next picture line however a drawing function returns.
+	struct PictureLineAdvance
+	{
+		GimeGpu& gpu;
+		~PictureLineAdvance() { gpu.NextPictureLine(); }
+	};
 
 	unsigned int GetYStride(int y, unsigned int pitch)
 	{
