@@ -119,10 +119,33 @@ struct GimeGpu
 			RowAddress += (scroll / LinesperRow) * RowPitch();
 	}
 
+	// The GIME counts lines in four bits, and a row ends when the next count
+	// has the bits that the row height asks for. So a new height in the middle
+	// of a row can come too late for that row to end where it would have.
+	bool RowEnds(unsigned int count) const
+	{
+		if (CompatMode)
+			return count >= LinesperRow;
+		switch (CC3Vmode & 7)
+		{
+		case 0: return true;
+		case 1: return (count & 1) != 0;
+		case 2: return (count & 2) != 0;
+		case 3: return (count & 8) != 0;
+		case 4: return (count & 9) == 9;
+		case 5: return (count & 10) == 10;
+		case 6: return (count & 11) == 11;
+		default: return count == 16;
+		}
+	}
+
 	void NextPictureLine()
 	{
-		if (++RowLine < LinesperRow)
+		if (!RowEnds(++RowLine))
+		{
+			RowLine &= 15;
 			return;
+		}
 		RowLine = 0;
 		if ((CC3Vmode & 7) != 7)
 			RowAddress += RowPitch();
