@@ -359,7 +359,9 @@ namespace VCC
             SV sv(entryPoint);
             if (sv[0] == '$') sv.remove_prefix(1);
             auto addr = HexToUint(sv.data());
-            auto realTo = CpuToReal(addr);
+            // The reset is still to come, and the MMU then has BASIC's pages, as
+            // SourceMgr assumes, whatever it has now.
+            auto realTo = reset ? Address{ 0x70000u + (addr & 0xFFFF) } : CpuToReal(addr);
             mStopAt = realTo;
             mEntry = realTo;
 
