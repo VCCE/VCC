@@ -1,8 +1,3 @@
-# This workflow uses actions that are not certified by GitHub.
-# They are provided by a third-party and are governed by
-# separate terms of service, privacy policy, and support
-# documentation.
-
 name: Build
 
 on:
@@ -16,19 +11,40 @@ on:
       - '*'
 
 env:
-  # Path to the solution file relative to the root of the project.
   SOLUTION_FILE_PATH: .
-
-  # Configuration type to build.
-  # You can convert this to a build matrix if you need coverage of multiple configuration types.
-  # https://docs.github.com/actions/learn-github-actions/managing-complex-workflows#using-a-build-matrix
   BUILD_CONFIGURATION: Release
 
 permissions:
   contents: read
 
 jobs:
+  attribution:
+    name: Check commit attribution
+    runs-on: windows-latest
+
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+
+    - name: Check commit authorship
+      shell: pwsh
+      env:
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      run: |
+        if ("${{ github.event_name }}" -eq "pull_request") {
+          ./.github/scripts/check-attribution.ps1 `
+            -Base $env:BASE_SHA `
+            -Head $env:HEAD_SHA
+        } else {
+          Write-Host "Attribution check skipped for push event."
+        }
+
   build:
+    name: Build VCC
+    needs: attribution
     runs-on: windows-latest
 
     steps:

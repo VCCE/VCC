@@ -1,3 +1,122 @@
+<style>
+body {
+  margin: 0;
+  margin-left: 240px;
+  padding: 50px;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  font-size: 16px;
+  line-height: 1.6;
+  color: #24292e;
+}
+
+.toc-sidebar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 220px;
+  height: 100vh;
+  overflow-y: auto;
+  padding: 20px 16px;
+  border-right: 1px solid #e0e0e0;
+  background: #f8f9fa;
+  font-size: 0.82em;
+  line-height: 1.6;
+}
+
+.toc-sidebar strong {
+  display: block;
+  margin-bottom: 10px;
+  font-size: 1.1em;
+}
+
+.toc-sidebar ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.toc-sidebar li {
+  margin: 4px 0;
+}
+
+.toc-sidebar a {
+  text-decoration: none;
+  color: #444;
+}
+
+.toc-sidebar a:hover {
+  color: #000;
+  text-decoration: underline;
+}
+
+:not(pre):not(.hljs) > code {
+  display: inline-block;
+  color: #c7254e;
+  background-color: #fbe8e9;
+  border: 1px solid #eee;
+  border-radius: 6px;
+  padding: 1px 4px;
+}   
+
+pre {
+  border: 1px solid #ccc;
+  border-radius: 10px;
+  padding: 12px 16px;
+  line-height: 1.2;
+  background-color: #f4f4f4;
+  overflow-x: auto;
+}
+
+pre code {
+  color: #2d2d2d;
+  tab-size: 4;
+}   
+
+.toc-sidebar > ul > li > a {
+  font-weight: bold;
+}
+
+.toc-sidebar ul ul {
+  padding-left: 14px;
+  margin-top: 2px;
+}
+
+.toc-sidebar ul ul li {
+  font-size: 0.92em;
+}	
+
+img {
+  max-width: 100%;
+  height: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  border: 2px solid #white;
+}
+
+th {
+  background-color: #e0e0e0;
+  font-weight: bold;
+}
+
+th, td {
+  border: 1px solid #white;
+  padding: 8px 12px;
+  text-align: left;
+}
+
+tr:nth-child(even) {
+  background-color: #f5f5f5;
+}
+
+tr:nth-child(odd) {
+  background-color: #fff;
+}
+</style>
+
+
 <nav class="toc-sidebar">
   <strong>Contents</strong>
   <ul>
