@@ -4,11 +4,13 @@ on:
   push:
     branches:
       - main
-      - '*'
   pull_request:
     branches:
       - main
-      - '*'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 env:
   SOLUTION_FILE_PATH: .
@@ -20,7 +22,9 @@ permissions:
 jobs:
   attribution:
     name: Check commit attribution
+    if: github.event_name == 'pull_request'
     runs-on: windows-latest
+    timeout-minutes: 5
 
     steps:
     - uses: actions/checkout@v4
@@ -34,25 +38,21 @@ jobs:
         BASE_SHA: ${{ github.event.pull_request.base.sha }}
         HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       run: |
-        if ("${{ github.event_name }}" -eq "pull_request") {
-          ./.github/scripts/check-attribution.ps1 `
-            -Base $env:BASE_SHA `
-            -Head $env:HEAD_SHA
-        } else {
-          Write-Host "Attribution check skipped for push event."
-        }
+        ./.github/scripts/check-attribution.ps1 -Base $env:BASE_SHA -Head $env:HEAD_SHA
 
   build:
     name: Build VCC
-    needs: attribution
     runs-on: windows-latest
+    timeout-minutes: 20
 
     steps:
     - name: Setup Developer Command Prompt
       uses: ilammy/msvc-dev-cmd@release/v1
 
     - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
 
     - name: Build
-      working-directory: ${{env.GITHUB_WORKSPACE}}
+      working-directory: ${{ env.GITHUB_WORKSPACE }}
       run: cmd.exe /c BuildAll.bat
