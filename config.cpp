@@ -229,6 +229,9 @@ void InitialLoadConfig(SystemState *LCState)
 		else
 			ini = CmdArg.IniFile; // fallback
 		Util::FixDirSlashes(ini);
+		// Make backup copy of ini file specified and use that
+		std::string tmp = ini + "~";
+		if (CopyFileA(ini.c_str(), tmp.c_str(), FALSE)) ini = tmp;
 	} else {
 		ini = appData + "/Vcc.ini";
 	}
