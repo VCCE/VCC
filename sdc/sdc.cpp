@@ -1618,7 +1618,14 @@ void SDCOpenNew( int drive, const char * path, int raw)
     }
 
     namespace fs = std::filesystem;
-    fs::path fqn = fs::path(gSDRoot) / gCurDir / path;
+    fs::path fqn;
+    // If path starts with '/' create in SDRoot
+    if (path && path[0] == '/') {
+        fqn = fs::path(gSDRoot) / (path + 1);
+    } else {
+        fqn = fs::path(gSDRoot) / gCurDir / path;
+    }
+
     if (fs::is_directory(fqn)) {
         DLOG("SDCOpenNew %s is a directory\n",path);
         IFace.status = STA_FAIL | STA_INVALID;

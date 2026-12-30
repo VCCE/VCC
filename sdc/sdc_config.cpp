@@ -251,6 +251,7 @@ void SelectCardBox()
         SendMessage(hSDCardBox, WM_SETTEXT, 0, (LPARAM)dir.c_str());
     }
 #endif
+
 }
 
 //------------------------------------------------------------
@@ -259,6 +260,8 @@ void SelectCardBox()
 LRESULT CALLBACK
 SDC_Configure(HWND hDlg, UINT message, WPARAM wParam, LPARAM lParam)
 {
+    static std::string tmproot;
+
     switch (message) {
     case WM_CLOSE:
         DestroyWindow(hDlg);
@@ -266,6 +269,7 @@ SDC_Configure(HWND hDlg, UINT message, WPARAM wParam, LPARAM lParam)
         return TRUE;
         break;
     case WM_INITDIALOG:
+        tmproot = gSDRoot;
         hConfigureDlg=hDlg;
         CenterDialog(hDlg);
         InitFlashBoxes();
@@ -328,10 +332,16 @@ SDC_Configure(HWND hDlg, UINT message, WPARAM wParam, LPARAM lParam)
                 }
             }
             break;
+
         case IDOK:
             SaveConfig(hDlg);
             DestroyWindow(hDlg);
             hConfigureDlg=nullptr;
+            // If SDRoot is changed reset CurDir
+            if (tmproot != gSDRoot) {
+                DLOG("Configure SDRoot changed to %s\n", gSDRoot.c_str());
+                gCurDir = "";
+            }
             break;
         }
     }
