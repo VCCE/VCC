@@ -26,6 +26,7 @@ This file is part of VCC (Virtual Color Computer).
 #include "Disassembler.h"
 #include "Event.h"
 #include "IDebug.h"
+#include "coco3.h"
 
 //Global variables for CPU Emulation-----------------------
 
@@ -3788,7 +3789,7 @@ void MC6809AssertInterupt(InterruptSource src, Interrupt interrupt)
 	assert(src >= IS_NMI && src < IS_MAX);
 	assert(interrupt >= INT_IRQ && interrupt <= INT_NMI);
 
-	InterruptLine[src] |= Bit(interrupt);
+	AssertInterruptLine(src, interrupt);
 
 	if (EmuState.Debugger.IsTracing())
 		EmuState.Debugger.TraceCaptureInterruptRequest(interrupt, GetCycles(), MC6809GetState());
@@ -3799,7 +3800,7 @@ void MC6809DeAssertInterupt(InterruptSource src, Interrupt interrupt)
 	assert(src >= IS_NMI && src < IS_MAX);
 	assert(interrupt >= INT_IRQ && interrupt <= INT_NMI);
 
-	InterruptLine[src] &= BitMask(interrupt);
+	DeassertInterruptLine(src, interrupt);
 }
 
 void MC6809ForcePC(unsigned short NewPC)

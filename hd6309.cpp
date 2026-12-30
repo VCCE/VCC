@@ -30,6 +30,7 @@ This file is part of VCC (Virtual Color Computer).
 #include "Disassembler.h"
 #include "Event.h"
 #include "DebugMgr.h"
+#include "coco3.h"
 
 #if defined(_WIN64)
 #define MSABI 
@@ -7589,7 +7590,7 @@ void HD6309AssertInterupt(InterruptSource src, Interrupt interrupt)
 	assert(src >= IS_NMI && src < IS_MAX);
 	assert(interrupt >= INT_IRQ && interrupt <= INT_NMI);
 
-	InterruptLine[src] |= Bit(interrupt);
+	AssertInterruptLine(src, interrupt);
 
 	if (EmuState.Debugger.IsTracing())
 		EmuState.Debugger.TraceCaptureInterruptRequest(interrupt, GetCycles(), HD6309GetState());
@@ -7600,7 +7601,7 @@ void HD6309DeAssertInterupt(InterruptSource src, Interrupt interrupt)
 	assert(src >= IS_NMI && src < IS_MAX);
 	assert(interrupt >= INT_IRQ && interrupt <= INT_NMI);
 
-	InterruptLine[src] &= BitMask(interrupt);
+	DeassertInterruptLine(src, interrupt);
 }
 
 void InvalidInsHandler()
