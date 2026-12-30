@@ -223,6 +223,18 @@ unsigned char pia1_read(unsigned char port)
 	return 0;
 }
 
+// A write to a control register leaves the two flags in its top bits alone. The
+// interrupt line is flag and enable together: switched on with its flag set, the
+// interrupt comes at once (6821 data sheet; $FF01 seen on two real 1987s).
+static void WriteControl(unsigned char& control, unsigned char data, InterruptSource source, Interrupt line)
+{
+	control = (control & 0xC0) | (data & 0x3F);
+	if ((control & 0x81) == 0x81)
+		CPUAssertInterupt(source, line);
+	else
+		CPUDeAssertInterupt(source, line);
+}
+
 void pia0_write(unsigned char data,unsigned char port)
 {
 	unsigned char dda,ddb;
@@ -248,22 +260,12 @@ void pia0_write(unsigned char data,unsigned char port)
 	break;
 
 	case 1:  // cpu write FF01
-		rega[port]= (data & 0x3F);
-
-		if (data & 0x01) {}
-		else if ((data & 0x28) == 0x08) {}
-		else CPUDeAssertInterupt(IS_PIA0_HSYNC, INT_IRQ);
-
+		WriteControl(rega[port], data, IS_PIA0_HSYNC, INT_IRQ);
 		return;
 	break;
 
 	case 3:  // cpu write FF03
-		rega[port]= (data & 0x3F);
-
-		if (data & 0x01) {}
-		else if ((data & 0x28) == 0x08) {}
-		else CPUDeAssertInterupt(IS_PIA0_VSYNC, INT_IRQ);
-
+		WriteControl(rega[port], data, IS_PIA0_VSYNC, INT_IRQ);
 		return;
 	break;
 	}
@@ -318,13 +320,13 @@ void pia1_write(unsigned char data,unsigned char port)
 	break;
 
 	case 1:  // cpu write FF21
-		regb[port]= (data & 0x3F);
+		WriteControl(regb[port], data, IS_PIA1_CD, INT_FIRQ);
 		Motor((data & 8)>>3);
 		return;
 	break;
 
-	case 3:  // cpu write FF22
-		regb[port]= (data & 0x3F);
+	case 3:  // cpu write FF23
+		WriteControl(regb[port], data, IS_PIA1_CART, INT_FIRQ);
 		return;
 	break;
 	}
