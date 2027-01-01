@@ -71,6 +71,7 @@ struct GimeGpu
 	unsigned char NewHoffset = 0;
 	unsigned int RowAddress = 0;	// video memory address of the row being drawn
 	unsigned int RowLine = 0;		// line within that row
+	bool RowStepped = false;		// has moved on to the line now running
 	unsigned char VertScroll = 0;
 	unsigned char UnderlineRow = 0;
 	unsigned int BoarderColor32 = 0;
@@ -161,12 +162,21 @@ struct GimeGpu
 			RowAddress += RowPitch();
 	}
 
-	// Moves on to the next picture line however a drawing function returns.
-	struct PictureLineAdvance
+	// Call before a register that changes the mode is written. The GIME decides
+	// in each line whether the row above it has ended, as the picture starts
+	// (a little sooner on the 1987). If that has passed, move on in the mode as
+	// it was. Otherwise the line is still to move on when it is drawn.
+	void MeetRowStep();
+
+	// The picture line about to be drawn is the first, or the next one.
+	void BeginPictureLine(int y)
 	{
-		GimeGpu& gpu;
-		~PictureLineAdvance() { gpu.NextPictureLine(); }
-	};
+		if (!y)
+			BeginPicture();
+		else if (!RowStepped)
+			NextPictureLine();
+		RowStepped = false;
+	}
 
 	unsigned int GetYStride(int y, unsigned int pitch)
 	{
