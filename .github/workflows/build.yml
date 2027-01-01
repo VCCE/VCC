@@ -1,42 +1,58 @@
-# This workflow uses actions that are not certified by GitHub.
-# They are provided by a third-party and are governed by
-# separate terms of service, privacy policy, and support
-# documentation.
-
 name: Build
 
 on:
   push:
     branches:
       - main
-      - '*'
   pull_request:
     branches:
       - main
-      - '*'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 env:
-  # Path to the solution file relative to the root of the project.
   SOLUTION_FILE_PATH: .
-
-  # Configuration type to build.
-  # You can convert this to a build matrix if you need coverage of multiple configuration types.
-  # https://docs.github.com/actions/learn-github-actions/managing-complex-workflows#using-a-build-matrix
   BUILD_CONFIGURATION: Release
 
 permissions:
   contents: read
 
 jobs:
-  build:
+  attribution:
+    name: Check commit attribution
+    if: github.event_name == 'pull_request'
     runs-on: windows-latest
+    timeout-minutes: 5
+
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+
+    - name: Check commit authorship
+      shell: pwsh
+      env:
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      run: |
+        ./.github/scripts/check-attribution.ps1 -Base $env:BASE_SHA -Head $env:HEAD_SHA
+
+  build:
+    name: Build VCC
+    runs-on: windows-latest
+    timeout-minutes: 20
 
     steps:
     - name: Setup Developer Command Prompt
       uses: ilammy/msvc-dev-cmd@release/v1
 
     - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
 
     - name: Build
-      working-directory: ${{env.GITHUB_WORKSPACE}}
+      working-directory: ${{ env.GITHUB_WORKSPACE }}
       run: cmd.exe /c BuildAll.bat

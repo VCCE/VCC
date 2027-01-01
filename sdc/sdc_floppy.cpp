@@ -91,8 +91,14 @@
 #define FLP_DATALOST  0x04   // b2 Lost data, CPU failed to service DRQ
 #define FLP_RNF       0x10   // b4 Record (sector) Not Found
 
-#define WAITTIME      5      // Command timeout wait (steps)
-#define STEPTIME      15     // 15 pings = 0.95 milliseconds
+// Times are in hsyncs, 63.5 microseconds each
+#define STEPTIME      10     // Seek or step complete
+#define RESTORETIME   100    // Restore complete
+#define FAILTIME      20     // Rejected command complete
+#define ENDTIME       2      // Command complete after last data byte
+#define LOSTTIME      2000   // Data not taken, command gives up
+#define REVTIME       3150   // One disk revolution, 200 milliseconds
+#define INDEXTIME     30     // Width of index pulse
 
 //Control register masks
 #define CTRL_DRIVE0     0x01
@@ -128,10 +134,15 @@ enum CommandType {
 void FloppyCommand(unsigned char);
 void FloppyRestore();
 void FloppySeek();
-void FloppyReadSector();
-void FloppyWriteSector();
-void FloppyWriteByte(unsigned char);
+void FloppyStep(int);
+void FloppyStartRead();
+bool FloppyLoadSector();
+void FloppyLoadAddress();
+void FloppyReject(unsigned char);
+void TypeOneDone();
+void RejectDone();
 void CommandDone();
+void CommandFail(unsigned char);
 void DecodeControlRegister(unsigned char); 
 unsigned int FloppyLSN(unsigned int,unsigned int,unsigned int,unsigned int);
 static unsigned char FloppyReadByte();
@@ -144,6 +155,7 @@ static struct {
 } DelayedExec;
 
 void delay_execution(int count, DelayedFunc func);
+void cancel_delayed_execution();
 
 //================================================================
 // Floppy state variables
@@ -151,21 +163,20 @@ void delay_execution(int count, DelayedFunc func);
 //
 static unsigned char DataReg = 0;
 static unsigned char FlopDrive = 0;
-static unsigned char FlopData = 0;
 static unsigned char FlopTrack = 0;
 static unsigned char FlopSide = 0;
 static unsigned char FlopSector = 0;
 static unsigned char FlopStatus = FLP_READY; // All bits clear
-static DWORD FlopWrCnt = 0;
-static DWORD FlopRdCnt = 0;
-static unsigned char FlopWrBuf[256];
+static DWORD FlopRdLen = 0;            // Bytes in read buffer, 0 = not loaded
+static DWORD FlopRdPos = 0;            // Next byte to read
 static unsigned char FlopRdBuf[256];
-static unsigned char FloppyPortData=0;
+static unsigned char FlopRejectStatus = 0; // Final status of rejected command
+static int StepDirection = 1;          // Direction of last step, +1 = in
+static bool TypeOneStatus = true;      // Status bits are for a type I command
 static unsigned char FlopHaltEnable=0;
 static unsigned char FlopNMIenable=0;
 static unsigned char FlopMotorOn=0;
 static unsigned int IOWaiter=0;        // Command timeout counter
-static unsigned int ExecTimeWaiter=0;  // Command wait timer
 static CommandType  CurrentCmd=IDLE;   // Current command
 static unsigned int CmdQualifier;      // Command qualifier bits
 
@@ -185,6 +196,11 @@ unsigned char FloppyPortRead(unsigned char port)
    // Floppy status 
     case 0x48:
         temp = FlopStatus;
+        // Drivers may watch for index pulses to see that a disk is turning
+        if (TypeOneStatus && FlopMotorOn && FlopDrive < 2
+                && gCocoDisk[FlopDrive].hFile != INVALID_HANDLE_VALUE
+                && (hsync_clock % REVTIME) < INDEXTIME)
+            temp |= FLP_INDEX;
         break;
     // Floppy track 
     case 0x49:
@@ -196,12 +212,8 @@ unsigned char FloppyPortRead(unsigned char port)
         break;
     // Floppy data
     case 0x4B:
-        if (CurrentCmd == IDLE) {
-            // Nitros rb1773 driver uses DataReg echo to verify drive exists 
-            temp = DataReg;
-        } else {
-            temp = FloppyReadByte();
-        }
+        // Nitros rb1773 driver uses DataReg echo to verify drive exists 
+        temp = (FlopStatus & FLP_DATAREQ) ? FloppyReadByte() : DataReg;
         break;
     default:
         break;
@@ -252,13 +264,9 @@ void FloppyPortWrite(unsigned char data, unsigned char port)
 
     // write data byte
     case 0x4B:
-        if (CurrentCmd==IDLE) {
-            LOG_STAMPED(hsync_clock,"floppy idle write data %02x",data);
-            DataReg=data;
-        } else {
-            LOG_STAMPED(hsync_clock,"floppy write data"); //logs count
-            FloppyWriteByte(data);
-        }
+        // Data for write commands is discarded, they are not implemented
+        LOG_STAMPED(hsync_clock,"floppy write data reg %02x",data);
+        DataReg = data;
         break;
     }
     return;
@@ -305,11 +313,18 @@ void DecodeControlRegister(unsigned char data)  {
 //------------------------------------------------
 void FloppyCommand(unsigned char data)
 {
+    // A new command replaces any that is still pending
+    cancel_delayed_execution();
+    IOWaiter = 0;
+    FlopRdLen = 0;
+    FlopRdPos = 0;
+
     // BUSY remains true while controller is doing command
-    FlopStatus |= FLP_BUSY;
+    FlopStatus = FLP_BUSY;
 
     CurrentCmd = static_cast<CommandType>(data >> 4);
     CmdQualifier = data & 0xF;
+    TypeOneStatus = (CurrentCmd <= STEPOUTUPD);
 
     switch (CurrentCmd) {
     case RESTORE:
@@ -323,38 +338,51 @@ void FloppyCommand(unsigned char data)
     case STEP:
     case STEPUPD:
         LOG_STAMPED(hsync_clock,"floppy STEP");
+        FloppyStep(StepDirection);
         break;
     case STEPIN:
     case STEPINUPD:
         LOG_STAMPED(hsync_clock,"floppy STEPIN");
+        FloppyStep(1);
         break;
     case STEPOUT:
     case STEPOUTUPD:
         LOG_STAMPED(hsync_clock,"floppy STEPOUT");
+        FloppyStep(-1);
         break;
     case READSECTOR:
     case READSECTORM:
         LOG_STAMPED(hsync_clock,"floppy READSECTOR");
-        FloppyReadSector();
+        FloppyStartRead();
         break;
     case WRITESECTOR:
     case WRITESECTORM:
         LOG_STAMPED(hsync_clock,"floppy WRITESECTOR");
-        FloppyWriteSector();
+        FloppyReject(FLP_READONLY);
         break;
     case READADDRESS:
         LOG_STAMPED(hsync_clock,"floppy READADDRESS");
+        FloppyStartRead();
         break;
     case FORCEINTERUPT:
         LOG_STAMPED(hsync_clock,"floppy FORCEINTERRUPT");
-        CommandDone();
+        // Ends the command. Only the immediate interrupt bit (b3) causes an
+        // interrupt, OS9 drivers use $D0 to reset without getting an NMI.
+        CurrentCmd = IDLE;
         FlopStatus = FLP_READY;
+        TypeOneStatus = true;
+        if ((CmdQualifier & 8) && FlopNMIenable)
+            AssertNMI();
         break;
     case READTRACK:
         LOG_STAMPED(hsync_clock,"floppy READTRACK");
+        FloppyReject(FLP_RNF);
         break;
     case WRITETRACK:
         LOG_STAMPED(hsync_clock,"floppy WRITETRACK");
+        FloppyReject(FLP_READONLY);
+        break;
+    case IDLE: // Not a command
         break;
     }
 }
@@ -367,8 +395,8 @@ void CommandDone()
     CurrentCmd = IDLE;
 
     IOWaiter = 0;
-    FlopRdCnt = 0;
-    FlopWrCnt = 0;
+    FlopRdLen = 0;
+    FlopRdPos = 0;
     FlopStatus &= ~FLP_BUSY;
     FlopStatus &= ~FLP_DATAREQ;
 
@@ -384,20 +412,52 @@ void CommandDone()
 }
 
 //----------------------------------------------------------------------
+// End command with an error. Drivers wait for the interrupt so it must
+// happen for failed commands too.
+//----------------------------------------------------------------------
+void CommandFail(unsigned char status)
+{
+    FlopStatus = status;
+    CommandDone();
+}
+
+//----------------------------------------------------------------------
+// Fail a command after a delay. The driver may not have the interrupt
+// enabled until after it has written the command.
+//----------------------------------------------------------------------
+void FloppyReject(unsigned char status)
+{
+    FlopRejectStatus = status;
+    delay_execution(FAILTIME,RejectDone);
+}
+
+void RejectDone()
+{
+    CommandFail(FlopRejectStatus);
+}
+
+//----------------------------------------------------------------------
+// Restore, seek, or step complete
+//----------------------------------------------------------------------
+void TypeOneDone()
+{
+    if (FlopTrack == 0) FlopStatus |= FLP_TRKZERO;
+    CommandDone();
+}
+
+//----------------------------------------------------------------------
 // floppy restore
 //----------------------------------------------------------------------
 void FloppyRestore()
 {
     DLOG("FloppyRestore\n");
     FlopTrack = 0;
-    FlopSide = 0;
-    FlopSector = 0;
-    FlopStatus |= FLP_TRKZERO;
-    delay_execution(100,CommandDone);
+    delay_execution(RESTORETIME,TypeOneDone);
 }
 
 //----------------------------------------------------------------------
-// floppy seek.
+// floppy seek. The driver puts the current track in the track register
+// and the wanted track in the data register.
 //----------------------------------------------------------------------
 void FloppySeek()
 {
@@ -405,10 +465,26 @@ void FloppySeek()
     DLOG("FloppySeek drive %d side %d track %d data %d\n",
         FlopDrive,FlopSide,FlopTrack,DataReg);
 
-    FlopTrack = FlopData;  //FIXME! What does set track do then?
+    StepDirection = (DataReg < FlopTrack) ? -1 : 1;
+    FlopTrack = DataReg;
+    delay_execution(STEPTIME,TypeOneDone);
+}
 
-    if (FlopTrack == 0) FlopStatus |= FLP_TRKZERO;
-    delay_execution(10,CommandDone);
+//----------------------------------------------------------------------
+// floppy step. Command bit 4 says to update the track register. Head
+// position is not kept apart from the track register, so a step that
+// does not update it has no effect.
+//----------------------------------------------------------------------
+void FloppyStep(int direction)
+{
+    StepDirection = direction;
+    if (CurrentCmd & 1) {
+        if (direction > 0)
+            FlopTrack++;
+        else if (FlopTrack > 0)
+            FlopTrack--;
+    }
+    delay_execution(STEPTIME,TypeOneDone);
 }
 
 //----------------------------------------------------------------------
@@ -431,95 +507,119 @@ unsigned int FloppyLSN(
 }
 
 //----------------------------------------------------------------------
-// floppy read sector
+// Start read sector or read address. The disk is not read until the
+// first data byte is wanted because OS9 drivers select the side after
+// they write the command.
 //----------------------------------------------------------------------
-void FloppyReadSector()
+void FloppyStartRead()
 {
+    FlopStatus = FLP_BUSY | FLP_DATAREQ;
+}
+
+//----------------------------------------------------------------------
+// Load sector into the read buffer. If it can not be read end the
+// command and return false.
+//----------------------------------------------------------------------
+bool FloppyLoadSector()
+{
+    // Only drives 0 and 1 exist
+    if (FlopDrive > 1 || gCocoDisk[FlopDrive].hFile == INVALID_HANDLE_VALUE
+            || FlopSector < 1 || FlopSector > gCocoDisk[FlopDrive].tracksectors
+            || (FlopSide && !gCocoDisk[FlopDrive].doublesided)) {
+        DLOG("FloppyLoadSector not found dr:%d si:%d t:%d s:%d\n",
+            FlopDrive,FlopSide,FlopTrack,FlopSector);
+        CommandFail(FLP_RNF);
+        return false;
+    }
+
     auto lsn = FloppyLSN(FlopDrive,FlopTrack,FlopSide,FlopSector);
-    
+
     LOG_STAMPED(hsync_clock,"floppy Read dr:%d si:%d t:%d s:%d lsn:%u",
         FlopDrive,FlopSide,FlopTrack,FlopSector,lsn);
 
     // Update status line FIXME move to SDC
     // UpdateStatusLine(gLoadedBank,FlopDrive,lsn);
 
-    // Buffer should be empty, but make sure
-    // FIXME Seperate buffer per drive????
-    FlopRdCnt = 0;
-
     // Seek the sector
     if (!SDCSeekSector(FlopDrive,lsn)) {
-        FlopStatus = FLP_SEEKERR;
-        DLOG("FloppyReadSector seek error %d %d\n",FlopDrive,lsn);
+        DLOG("FloppyLoadSector seek error %d %d\n",FlopDrive,lsn);
+        CommandFail(FLP_RNF);
+        return false;
+    }
+
+    // Load sector into the buffer
+    auto hf = gCocoDisk[FlopDrive].hFile;
+    DWORD len = 0;
+    while (len < 256) {
+        DWORD cnt = 0;
+        if (!ReadFile(hf,FlopRdBuf+len,256-len,&cnt,NULL) || cnt < 1) {
+            DLOG("FloppyLoadSector read error %d\n",FlopDrive);
+            CommandFail(FLP_RNF);
+            return false;
+        }
+        len += cnt;
+    }
+    FlopRdLen = len;
+    return true;
+}
+
+//----------------------------------------------------------------------
+// Load ID field of the sector now passing the head. CRC is not provided
+//----------------------------------------------------------------------
+void FloppyLoadAddress()
+{
+    if (FlopDrive > 1 || gCocoDisk[FlopDrive].hFile == INVALID_HANDLE_VALUE
+            || (FlopSide && !gCocoDisk[FlopDrive].doublesided)) {
+        CommandFail(FLP_RNF);
         return;
     }
-
-    // Load buffer into the sector
-    auto hf = gCocoDisk[FlopDrive].hFile;
-    while (FlopRdCnt < 256) {
-        DWORD cnt = 0;
-        if (!ReadFile(hf,FlopRdBuf+FlopRdCnt,256-FlopRdCnt,&cnt,NULL)) {
-            DLOG("FloppyReadSector read error %d\n",FlopDrive);
-            FlopStatus = FLP_READERR;
-            return;
-        }
-        if (cnt < 1) {
-            FlopStatus = FLP_READERR;
-            DLOG("FloppyReadSector short read %d\n",FlopDrive);
-            return;
-        }
-        FlopRdCnt += cnt;
-    }
-
-    FlopStatus = FLP_BUSY | FLP_DATAREQ;
-}
-
-//----------------------------------------------------------------------
-// floppy write sector
-//----------------------------------------------------------------------
-void FloppyWriteSector()
-{
-    // write not implemented
-    int lsn = FlopTrack * 18 + FlopSector - 1;
-    DLOG("FloppyWriteSector %d %d not implmented\n",FlopDrive,lsn);
-    FlopStatus = FLP_READONLY;
-}
-
-//----------------------------------------------------------------------
-// floppy write data
-//----------------------------------------------------------------------
-void FloppyWriteByte(unsigned char data)
-{
-    if (FlopWrCnt<256)  {
-        FlopWrCnt++;
-        FlopWrBuf[FlopWrCnt] = data;
-    } else {
-        if ((FlopStatus &= FLP_DATAREQ) != 0) {
-            CommandDone();
-        }
-        FlopStatus = FLP_READY;
-    }
-    FlopData = data;
+    DWORD sectors = gCocoDisk[FlopDrive].tracksectors;
+    FlopRdBuf[0] = FlopTrack;
+    FlopRdBuf[1] = FlopSide;
+    FlopRdBuf[2] = static_cast<unsigned char>(
+        (hsync_clock % REVTIME) * sectors / REVTIME + 1);
+    FlopRdBuf[3] = 1;   // 256 byte sectors
+    FlopRdBuf[4] = 0;
+    FlopRdBuf[5] = 0;
+    FlopRdLen = 6;
 }
 
 //----------------------------------------------------------------------
 // floppy read data
 //----------------------------------------------------------------------
-
 unsigned char FloppyReadByte()
 {
-    unsigned char rpy=0;
+    IOWaiter = 0;
 
-    if (FlopRdCnt>0)  {
-        rpy = FlopRdBuf[256-FlopRdCnt];
-        FlopRdCnt--;
-        if (FlopRdCnt == 0) FlopSector++;
-        FlopStatus = FLP_BUSY | FLP_DATAREQ;
-        return rpy;
-    } else {
-        CommandDone();
-        return 0;
+    // First byte
+    if (FlopRdLen == 0) {
+        if (CurrentCmd == READADDRESS)
+            FloppyLoadAddress();
+        else
+            FloppyLoadSector();
+        if (FlopRdLen == 0) return 0;  // Failed
     }
+
+    // Drivers that halt the CPU read until interrupted. On hardware the
+    // halt holds off the read past the end until then.
+    if (FlopRdPos >= FlopRdLen) {
+        cancel_delayed_execution();
+        CommandDone();
+        return DataReg;
+    }
+
+    DataReg = FlopRdBuf[FlopRdPos++];
+
+    // Drivers that count bytes do not read past the end, so finish without
+    // it. This must not be before the last byte has been stored.
+    if (FlopRdPos == FlopRdLen) {
+        if (CurrentCmd == READADDRESS)
+            FlopSector = FlopRdBuf[0];  // As the WD1773 does
+        else
+            FlopSector++;
+        delay_execution(ENDTIME,CommandDone);
+    }
+    return DataReg;
 }
 
 //------------------------------------------------------------
@@ -527,10 +627,6 @@ unsigned char FloppyReadByte()
 //------------------------------------------------------------
 void delay_execution(int count, DelayedFunc func)
 {
-    if (DelayedExec.active) {
-        DLOG("delay_execution active - request denied\n");
-        return;
-    }
     if (count == 0) {
         func();
         return;
@@ -539,6 +635,12 @@ void delay_execution(int count, DelayedFunc func)
     DelayedExec.active = true;
     DelayedExec.remaining_hsyncs = count;
     DelayedExec.func = func;
+}
+
+void cancel_delayed_execution()
+{
+    DelayedExec.active = false;
+    DelayedExec.func = NULL;
 }
 
 //------------------------------------------------------------
@@ -550,8 +652,10 @@ void PingFloppy(void)
 
     // time out command
     if (CurrentCmd != IDLE) {
-        if (IOWaiter++ > 2000) { 
+        if (IOWaiter++ > LOSTTIME) { 
             LOG_STAMPED(hsync_clock,"floppy TIMEOUT %d",CurrentCmd);
+            cancel_delayed_execution();
+            CommandFail(FLP_DATALOST);
         }
     }
 

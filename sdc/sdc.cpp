@@ -1618,7 +1618,14 @@ void SDCOpenNew( int drive, const char * path, int raw)
     }
 
     namespace fs = std::filesystem;
-    fs::path fqn = fs::path(gSDRoot) / gCurDir / path;
+    fs::path fqn;
+    // If path starts with '/' create in SDRoot
+    if (path && path[0] == '/') {
+        fqn = fs::path(gSDRoot) / (path + 1);
+    } else {
+        fqn = fs::path(gSDRoot) / gCurDir / path;
+    }
+
     if (fs::is_directory(fqn)) {
         DLOG("SDCOpenNew %s is a directory\n",path);
         IFace.status = STA_FAIL | STA_INVALID;
@@ -1993,6 +2000,9 @@ void SDCSetCurDir(const char* rawbranch)
             start = slash + 1;
         }
     }
+    // Also accept the 11 character FAT form
+    if (trimmed.length() == 11 && trimmed.find_first_of("./") == std::string::npos)
+        trimmed = FixFATPath(trimmed);
     const char* branch = trimmed.c_str();
 
     fs::path cur  = gCurDir;    // current relative directory

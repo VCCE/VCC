@@ -180,7 +180,7 @@ namespace VCC::Device::rtc
 
 	void cloud9::set_read_only(bool value)
 	{
-		WriteEnabled = value;
+		WriteEnabled = !value;
 	}
 
 }
