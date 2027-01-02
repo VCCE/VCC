@@ -10153,7 +10153,7 @@ void GimeGpu::MeetRowStep()
 	// the chip's die. The 1987 decides at the same place in all modes. A write
 	// counts if it has ended by then; here its last cycle is still to come.
 	const bool wide = mRightEdge - mLeftEdge == 640;
-	const int step = GetGime87() ? 140 : wide ? 164 : 228;
+	const VCC::Event::Clocks step = GetGime87() ? 140 : wide ? 164 : 228;
 	const auto elapsed = VCC::gEvents.GetClocks() - mCpuLine.LineStartClock;
 	if (elapsed + VCC::gEvents.GetClocksPerCycle() < step) return;
 	NextPictureLine();
