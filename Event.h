@@ -103,6 +103,11 @@ namespace VCC
         void SetClocksPerCycle(Clocks c);
 
         //
+        // return the clocks a cycle takes now, overclocking included
+        //
+        Clocks GetClocksPerCycle() const { return mClocksPerCycleWithOC / mResolution; }
+
+        //
         // set an overclock factor, 1..64 (clock divider)
         //
         void SetOverclock(size_t factor);

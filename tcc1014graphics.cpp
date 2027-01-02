@@ -430,19 +430,12 @@ void GimeGpu::UpdateScreen8(SystemState *US8State)
 				US8State->PTRsurface8[x + (PixelsperLine * (Stretch+1))+HorzCenter+(((US8State->LineCounter+VertCenter)*2+1)*US8State->SurfacePitch)]=BoarderColor8;
 		}
 
-	if (LinesperRow < 13)
-		TagY++;
-
 	auto pmode4MonType = Pmode4MonType();
 
-	if (!US8State->LineCounter)
-	{
-		StartofVidram=NewStartofVidram;
-		TagY=US8State->LineCounter;
-	}
+	BeginPictureLine(US8State->LineCounter);
 
-	auto rowLine = GetRowLine(y);
-	auto Start = GetAddressStart(TagY);
+	auto rowLine = RowLine;
+	auto Start = RowAddress;
 	auto YStride = GetYStride(y, Xpitch);
 
 	switch (MasterMode) // (GraphicsMode <<7) | (CompatMode<<6)  | ((Bpp & 3)<<4) | (Stretch & 15);
@@ -3532,19 +3525,12 @@ void GimeGpu::UpdateScreen16(SystemState *USState16)
 				USState16->PTRsurface16[x + (PixelsperLine * (Stretch+1))+HorzCenter+(((USState16->LineCounter+VertCenter)*2+1)*(USState16->SurfacePitch))]=BoarderColor16;
 		}
 
-	if (LinesperRow < 13)
-		TagY++;
-
 	auto pmode4MonType = Pmode4MonType();
 
-	if (!y)
-	{
-		StartofVidram=NewStartofVidram;
-		TagY=y;
-	}
+	BeginPictureLine(y);
 
-	auto rowLine = GetRowLine(y);
-	auto Start = GetAddressStart(TagY);
+	auto rowLine = RowLine;
+	auto Start = RowAddress;
 	auto YStride = GetYStride(y, Xpitch);
 
 	switch (MasterMode) // (GraphicsMode <<7) | (CompatMode<<6)  | ((Bpp & 3)<<4) | (Stretch & 15);
@@ -6678,17 +6664,10 @@ void GimeGpu::UpdateScreen32To(unsigned char *buffer, unsigned int *surface, int
 
 	auto pmode4MonType = Pmode4MonType();
 
-	if (LinesperRow < 13)
-		TagY++;
-	
-	if (!y)
-	{
-		StartofVidram=NewStartofVidram;
-		TagY=y;
-	}
+	BeginPictureLine(y);
 
-	auto rowLine = GetRowLine(y);
-	auto Start = GetAddressStart(TagY);
+	auto rowLine = RowLine;
+	auto Start = RowAddress;
 	auto YStride = GetYStride(y, Xpitch);
 
 	if (GimeXWideMode)
@@ -10113,6 +10092,7 @@ void GimeGpu::SetGimeVdgOffset(unsigned char Offset)
 
 void GimeGpu::SetGimeVdgMode(unsigned char VdgMode) //3 bits from SAM Registers
 {
+	MeetRowStep();
 	if (CC2VDGMode != VdgMode)
 	{
 		CC2VDGMode=VdgMode;
@@ -10125,6 +10105,7 @@ void GimeGpu::SetGimeVdgMode(unsigned char VdgMode) //3 bits from SAM Registers
 
 void GimeGpu::SetGimeVdgMode2(unsigned char Vdgmode2) //5 bits from PIA Register
 {
+	MeetRowStep();
 #if USE_NEWTIMING
 	auto changed = CC2VDGPiaMode ^ Vdgmode2;
 	CC2VDGPiaMode = Vdgmode2;
@@ -10161,6 +10142,25 @@ void GimeGpu::SetGimeVdgMode2(unsigned char Vdgmode2) //5 bits from PIA Register
 #endif
 }
 
+//
+// Move on to the line now running if the GIME has done so by now.
+//
+void GimeGpu::MeetRowStep()
+{
+#if USE_NEWTIMING
+	if (mImmediate || RowStepped) return;
+	// Clocks from the hsync fall: the strobe that starts the picture, read from
+	// the chip's die. The 1987 decides at the same place in all modes. A write
+	// counts if it has ended by then; here its last cycle is still to come.
+	const bool wide = mRightEdge - mLeftEdge == 640;
+	const VCC::Event::Clocks step = GetGime87() ? 140 : wide ? 164 : 228;
+	const auto elapsed = VCC::gEvents.GetClocks() - mCpuLine.LineStartClock;
+	if (elapsed + VCC::gEvents.GetClocksPerCycle() < step) return;
+	NextPictureLine();
+	RowStepped = true;
+#endif
+}
+
 //These grab the Video info for all COCO 3 modes
 
 void GimeGpu::SetVerticalOffsetRegister(unsigned short Register)
@@ -10191,6 +10191,7 @@ void GimeGpu::SetVerticalScroll(unsigned char scroll)
 
 void GimeGpu::SetCompatMode(unsigned char Register)
 {
+	MeetRowStep();
 	if (CompatMode != Register)
 	{
 		CompatMode=Register;
@@ -10326,6 +10327,7 @@ void GimeGpu::ResetPalette256()
 
 void GimeGpu::SetGimeVmode(unsigned char vmode)
 {
+	MeetRowStep();
 	if (CC3Vmode != vmode)
 	{
 		CC3Vmode=vmode;
@@ -10338,6 +10340,7 @@ void GimeGpu::SetGimeVmode(unsigned char vmode)
 
 void GimeGpu::SetGimeVres(unsigned char vres)
 {
+	MeetRowStep();
 #if USE_NEWTIMING
 	if (CC3Vres != vres)
 	{
@@ -10356,6 +10359,7 @@ void GimeGpu::SetGimeVres(unsigned char vres)
 
 void GimeGpu::SetGimeHorzOffset(unsigned char data)
 {
+	MeetRowStep();
 #if USE_NEWTIMING
 	if (mImmediate)
 	{
@@ -10529,6 +10533,7 @@ void GimeGpu::BeginCpuLine()
 
 	// prepare for next line
 	mCpuLine.Index = 0;
+	RowStepped = false;
 }
 
 //
@@ -10738,7 +10743,8 @@ void GimeGpu::GimeReset()
 	InvertAll=0;
 	ExtendedText=1;
 	HorzOffsetReg=0;
-	TagY=0;
+	RowAddress=0;
+	RowLine=0;
 	DistoOffset=0;
 	MakeRGBPalette();
 	MakeCMPpalette();
